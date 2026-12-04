@@ -20,10 +20,10 @@ export interface InputState {
   strafe: number; // -1..1
 }
 
-const WALK_SPEED = 1.9; // Exit-8 pace — deliberate inspect-as-you-walk, not a jog
+const WALK_SPEED = 1.18; // metres per second at full movement input
 const ACCEL = 14;
 const DECEL = 18;
-const BOB_FREQ = 1.85; // Hz at full speed — ~step cadence
+const BOB_FREQ = 0.94; // one gait cycle is two footfalls
 const PITCH_LIMIT = Math.PI / 2 - 0.12;
 
 export class PlayerController {
@@ -150,7 +150,7 @@ export class PlayerController {
   private look(dx: number, dy: number): void {
     if (!this.enabled) return;
     const s = 0.0022 * this.settings.controls.sensitivity;
-    this.yaw -= dx * s;
+    this.yaw += dx * s;
     this.pitch += dy * s * (this.settings.controls.invertY ? -1 : 1); // mouse down = look down; invertY flips
     this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch));
   }
@@ -234,7 +234,7 @@ export class PlayerController {
     const ry = dz(gp.axes[3] ?? 0);
     if (this.enabled && (rx !== 0 || ry !== 0)) {
       const rate = 2.6 * this.settings.controls.sensitivity;
-      this.yaw -= rx * rate * dt;
+      this.yaw += rx * rate * dt;
       this.pitch += ry * rate * dt * (this.settings.controls.invertY ? -1 : 1);
       this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch));
     }
@@ -347,7 +347,7 @@ export class PlayerController {
         if (step + 1 < Math.min(crossedSteps, 4)) this.stepSide *= -1;
       }
     }
-    const a = 0.028 * this.bobAmplitude * amount;
+    const a = 0.018 * this.bobAmplitude * amount;
     return {
       y: Math.abs(Math.sin(this.bobPhase)) * a,
       pitch: Math.sin(this.bobPhase * 0.5) * a * 0.12,

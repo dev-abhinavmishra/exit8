@@ -21,6 +21,8 @@ export interface AnomalyContext {
   audio: AudioSystem;
   /** true when reduced-motion/reduced-effects accessibility is on */
   reducedEffects: boolean;
+  /** Accessibility preference for gentler surprise effects. */
+  reducedStartle?: boolean;
   /** visual accessibility cues allowed (footsteps.extra condensation etc.) */
   visualCues: boolean;
   /** dock the run's stability — floored so a scare can't silently end it */

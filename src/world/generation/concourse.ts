@@ -3954,6 +3954,74 @@ export function buildConcourse(
       const knob = kit.box(`wash.stall.knob.${i}`, 0.03, 0.05, 0.05, mats.steel, scene, sdoor);
       knob.position = new Vector3(0.56, 1.0, 0.03);
     }
+    // The stalls have working-looking hardware and wall-hung flush fixtures.
+    const seatPolymer = new StandardMaterial("mat.wash.toilet.seat", scene);
+    seatPolymer.diffuseColor = new Color3(0.53, 0.54, 0.5);
+    seatPolymer.specularColor = new Color3(0.09, 0.09, 0.08);
+    const bowlInterior = new StandardMaterial("mat.wash.toilet.well", scene);
+    bowlInterior.diffuseColor = new Color3(0.16, 0.21, 0.22);
+    bowlInterior.specularColor = new Color3(0.2, 0.22, 0.22);
+    const stallHardware: kit.BoxPart[] = [];
+    for (const [i, cx] of [2.46 + washOffset, 3.18 + washOffset].entries()) {
+      const id = `wash.stall.fixture.${i}`;
+      const bowl = CreateSphere(`${id}.bowl`, { diameter: 1, segments: 18 }, scene);
+      bowl.material = washPorcelain;
+      bowl.parent = root;
+      bowl.position.set(cx, 0.304, 16.82);
+      bowl.scaling.set(0.335, 0.24, 0.42);
+      const seat = CreateTorus(`${id}.seat`, { diameter: 0.278, thickness: 0.052, tessellation: 28 }, scene);
+      seat.material = seatPolymer;
+      seat.parent = root;
+      seat.scaling.z = 1.29;
+      seat.position.set(cx, 0.444, 16.82);
+      const well = CreateCylinder(`${id}.well`, { diameter: 0.219, height: 0.012, tessellation: 24 }, scene);
+      well.parent = root;
+      well.material = bowlInterior;
+      well.position.set(cx, 0.43, 16.82);
+      well.scaling.z = 1.29;
+      const foot = kit.roundedBox(`${id}.foot`, 0.225, 0.23, 0.34, washPorcelain, scene, root, 4);
+      foot.position.set(cx, 0.12, 16.75);
+      const flushPipe = CreateCylinder(
+        `${id}.flushPipe`,
+        { diameter: 0.036, height: 0.43, tessellation: 12 },
+        scene,
+      );
+      flushPipe.parent = root;
+      flushPipe.material = mats.steel;
+      flushPipe.position.set(cx, 0.685, 16.611);
+      stallHardware.push(
+        { x: cx, y: 0.922, z: 16.593, w: 0.15, h: 0.092, d: 0.043 },
+        { x: cx, y: 0.924, z: 16.621, w: 0.058, h: 0.044, d: 0.017 },
+      );
+      const holder = kit.roundedBox(`${id}.rollHolder`, 0.077, 0.13, 0.155, mats.steel, scene, root, 4);
+      holder.position.set(cx + 0.252, 0.724, 16.98);
+      const roll = CreateCylinder(`${id}.roll`, { diameter: 0.103, height: 0.1, tessellation: 20 }, scene);
+      roll.parent = root;
+      roll.material = washPorcelain;
+      roll.position.set(cx + 0.203, 0.69, 16.983);
+      roll.rotation.x = Math.PI / 2;
+
+      const door = registry.get(`wash.stall.door.${i}`);
+      for (const y of [0.37, 1.49]) {
+        const hinge = CreateCylinder(
+          `${id}.hinge.${y}`,
+          { diameter: 0.035, height: 0.126, tessellation: 12 },
+          scene,
+        );
+        hinge.material = mats.steel;
+        hinge.parent = door;
+        hinge.position.set(0.027, y, 0.017);
+      }
+      kit
+        .roundedBox(`${id}.latchHousing`, 0.092, 0.072, 0.025, mats.steel, scene, door, 3)
+        .position.set(0.539, 1.06, 0.019);
+      kit
+        .box(`${id}.latchIndicator`, 0.045, 0.014, 0.004, mats.rubber, scene, door)
+        .position.set(0.539, 1.071, 0.033);
+      kit.box(`${id}.coatHook`, 0.042, 0.05, 0.037, mats.steel, scene, door).position.set(0.39, 1.59, -0.029);
+    }
+    kit.boxBatch("wash.stall.flushHardware", stallHardware, mats.steel, scene, root);
+
     // hand dryer on the north wall past the stalls
     const dryer = kit.box("wash.dryer", 0.16, 0.3, 0.24, washPorcelain, scene, root);
     dryer.position = new Vector3(3.7 + washOffset, 1.15, 16.56);
@@ -3966,11 +4034,33 @@ export function buildConcourse(
     const dryLed = kit.box("wash.dryer.led", 0.03, 0.03, 0.03, mats.trofferDim, scene, root);
     dryLed.position = new Vector3(3.7 + washOffset, 1.28, 16.68);
     registry.register("wash.dryer.led", dryLed);
-    // floor drain + a permanent damp sheen beside the vanity
-    const drain = CreateCylinder("wash.drain", { height: 0.015, diameter: 0.14, tessellation: 12 }, scene);
-    drain.material = mats.rubber;
-    drain.parent = root;
-    drain.position = new Vector3(3.0 + washOffset, 0.008, 18.6);
+    const drainX = 3.0 + washOffset;
+    const drainZ = 18.6;
+    kit
+      .roundedBox("wash.drain", 0.15, 0.008, 0.15, mats.rubber, scene, root, 3)
+      .position.set(drainX, 0.013, drainZ);
+    kit.boxBatch(
+      "wash.drain.grate",
+      Array.from({ length: 7 }, (_, i) => ({
+        x: drainX - 0.054 + i * 0.018,
+        y: 0.018,
+        z: drainZ,
+        w: 0.009,
+        h: 0.004,
+        d: 0.125,
+      })),
+      mats.steel,
+      scene,
+      root,
+    );
+    for (const z of [17.8, 18.9]) {
+      kit
+        .roundedBox(`wash.soap.${z}`, 0.082, 0.19, 0.107, seatPolymer, scene, root, 5)
+        .position.set(washBackX - 0.06, 1.13, z - 0.3);
+      kit
+        .box(`wash.soap.nozzle.${z}`, 0.064, 0.027, 0.033, mats.rubber, scene, root)
+        .position.set(washBackX - 0.1, 1.037, z - 0.3);
+    }
     const wet = kit.plane("wash.wet", 0.9, 0.7, mats.puddle, scene);
     wet.parent = root;
     wet.rotation.x = Math.PI / 2;

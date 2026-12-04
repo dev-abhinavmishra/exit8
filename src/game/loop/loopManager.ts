@@ -175,8 +175,9 @@ export class LoopManager {
   }
 
   /** Settings toggles that anomalies read — updated mid-run by App. */
-  setAnomalyContext(flags: { reducedEffects: boolean; visualCues: boolean }): void {
+  setAnomalyContext(flags: { reducedEffects: boolean; reducedStartle?: boolean; visualCues: boolean }): void {
     this.anomalyCtx.reducedEffects = flags.reducedEffects;
+    this.anomalyCtx.reducedStartle = flags.reducedStartle ?? false;
     this.anomalyCtx.visualCues = flags.visualCues;
   }
 
@@ -304,6 +305,7 @@ export class LoopManager {
     }
 
     if (this.activeDef) {
+      const flags = this.anomalyCtx;
       this.activeInstance = this.activeDef.activate({
         scene: this.scene,
         world: this.world,
@@ -311,6 +313,9 @@ export class LoopManager {
         player: this.player,
         audio: this.audio,
         reducedEffects: this.anomalyCtx.reducedEffects,
+        get reducedStartle() {
+          return flags.reducedStartle ?? false;
+        },
         visualCues: this.anomalyCtx.visualCues,
         penalize: (amount) => {
           // a contact scare costs real judgment room but never ends the

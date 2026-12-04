@@ -6,16 +6,16 @@
  * so a commuter who stands, stares, or leaves the wrong thing behind
  * is a divergence.
  */
-import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import { buildFigure, type Figure } from "../figures";
 import type { MaterialSet } from "../materials/library";
+import { roundedBox } from "./kit";
 import type { WorldRegistry } from "../registry";
 
 export interface Commuter {
@@ -85,9 +85,9 @@ export interface Commuter {
   isPresent(): boolean;
 }
 
-const SEAT_X = -1.3;
+const SEAT_X = -1.67;
 const SEAT_Z = 33.3;
-const SEAT_Y = 0.42;
+const SEAT_Y = -0.37;
 
 export function buildCommuter(
   scene: Scene,
@@ -98,7 +98,7 @@ export function buildCommuter(
   // civilian read: the shared inspector body minus the Authority kit —
   // no hi-vis band, no peaked cap, no ID card. At a glance he is not
   // one of them; at memorization distance he is still a real person.
-  const fig = buildFigure(scene, root, "commuter.fig", { kind: "inspector" });
+  const fig = buildFigure(scene, root, "commuter.fig", { kind: "inspector", civilian: true });
   const g = fig.root;
   registry.register("commuter", g);
   for (const m of g.getChildMeshes()) {
@@ -113,21 +113,12 @@ export function buildCommuter(
   // the folded paper he always holds — grey newsprint sheet, faint
   // column rule so it reads as print at two metres
   const paperMat = new StandardMaterial("commuter.paper", scene);
-  const pt = new DynamicTexture("tex.commuter.paper", { width: 128, height: 96 }, scene, true);
-  const pc = pt.getContext();
-  pc.fillStyle = "#b9b4a6";
-  pc.fillRect(0, 0, 128, 96);
-  pc.fillStyle = "#4a463c";
-  pc.fillRect(8, 8, 112, 12); // headline bar
-  pc.fillStyle = "#6f6a5c";
-  for (let i = 0; i < 6; i++) {
-    pc.fillRect(8, 28 + i * 10, 52, 4);
-    pc.fillRect(68, 28 + i * 10, 52, 4);
-  }
-  pt.update();
+  const pt = new DynamicTexture("tex.commuter.paper", { width: 256, height: 192 }, scene, true);
+  paintCommuterPaper(pt);
   paperMat.diffuseTexture = pt;
   paperMat.specularColor = new Color3(0.02, 0.02, 0.02);
-  const paper = CreatePlane("commuter.paper.sheet", { width: 0.24, height: 0.18 }, scene);
+  paperMat.backFaceCulling = false;
+  const paper = CreatePlane("commuter.paper.sheet", { width: 0.38, height: 0.26 }, scene);
   paper.material = paperMat;
   paper.parent = g;
   registry.register("commuter.paper", paper);
@@ -136,9 +127,21 @@ export function buildCommuter(
   const bagMat = new StandardMaterial("commuter.bag", scene);
   bagMat.diffuseColor = new Color3(0.14, 0.11, 0.08);
   bagMat.specularColor = new Color3(0.03, 0.03, 0.03);
-  const bag = CreateBox("commuter.bag", { width: 0.3, height: 0.22, depth: 0.14 }, scene);
-  bag.material = bagMat;
-  bag.parent = root;
+  const bag = roundedBox("commuter.bag", 0.31, 0.24, 0.15, bagMat, scene, root, 5);
+  const seam = new StandardMaterial("commuter.bag.trim", scene);
+  seam.diffuseColor = new Color3(0.25, 0.17, 0.085);
+  const flap = roundedBox("commuter.bag.flap", 0.302, 0.15, 0.028, seam, scene, bag, 4);
+  flap.position.set(0, 0.035, 0.071);
+  for (const x of [-0.092, 0.092]) {
+    const strap = roundedBox(`commuter.bag.strap.${x}`, 0.022, 0.129, 0.014, bagMat, scene, bag, 3);
+    strap.position.set(x, 0.011, 0.09);
+  }
+  const handle = roundedBox("commuter.bag.handle", 0.106, 0.018, 0.022, seam, scene, bag, 4);
+  handle.position.y = 0.154;
+  for (const x of [-0.047, 0.047]) {
+    const mount = roundedBox(`commuter.bag.mount.${x}`, 0.018, 0.043, 0.024, seam, scene, bag, 3);
+    mount.position.set(x, 0.134, 0);
+  }
   registry.register("commuter.bag", bag);
 
   let present = true;
@@ -176,18 +179,24 @@ export function buildCommuter(
     // forward off the seat, torso upright, head bowed over the paper
     g.position.set(SEAT_X, SEAT_Y, SEAT_Z);
     g.rotation.set(0, Math.PI / 2 - 0.15, 0);
+    for (const knee of fig.knees) knee.rotation.x = 1.45;
+    fig.elbows[0]!.rotation.x = -0.79;
+    fig.elbows[1]!.rotation.x = -0.74;
+    arms[0]!.rotation.z = 0.25;
+    arms[1]!.rotation.z = -0.25;
     hips[0]!.rotation.x = -1.45;
     hips[1]!.rotation.x = -1.5;
     arms[0]!.rotation.x = -0.62;
     arms[1]!.rotation.x = -0.7;
     head.rotation.set(0.42, 0.05, 0);
-    paper.position.set(0.02, 0.52, 0.18);
-    paper.rotation.set(-0.5, Math.PI, 0.06);
-    bag.position.set(SEAT_X - 0.05, SEAT_Y + 0.11, SEAT_Z + 0.44);
+    paper.position.set(0.015, 1.14, 0.445);
+    paper.rotation.set(Math.PI / 2 - 0.41, Math.PI, 0.055);
+    bag.position.set(SEAT_X - 0.05, 0.126, SEAT_Z + 0.44);
     bag.rotation.y = 0.3;
   };
 
   const doze = () => {
+    seat();
     // seated like seat() but sunk: chin to chest, arms slack, paper
     // slid to the lap edge — asleep upright
     g.position.set(SEAT_X, SEAT_Y, SEAT_Z);
@@ -197,9 +206,9 @@ export function buildCommuter(
     arms[0]!.rotation.x = -0.35;
     arms[1]!.rotation.x = -0.32;
     head.rotation.set(0.85, 0.08, 0.06);
-    paper.position.set(0.04, 0.34, 0.2);
-    paper.rotation.set(-0.3, Math.PI, 0.18);
-    bag.position.set(SEAT_X - 0.05, SEAT_Y + 0.11, SEAT_Z + 0.44);
+    paper.position.set(0.035, 0.91, 0.39);
+    paper.rotation.set(Math.PI / 2 - 0.22, Math.PI, 0.18);
+    bag.position.set(SEAT_X - 0.05, 0.126, SEAT_Z + 0.44);
     bag.rotation.y = 0.3;
   };
 
@@ -207,16 +216,25 @@ export function buildCommuter(
     // standing north of the departure board at z40, tipped back to
     // read the flaps, paper folded under his arm, bag left at the seat
     g.position.set(0.35, 0, 38.7);
+    for (const joint of [...fig.knees, ...fig.elbows, ...arms]) joint.rotation.setAll(0);
     g.rotation.set(0, 0.08, 0);
     hips[0]!.rotation.x = 0;
     hips[1]!.rotation.x = 0;
     arms[0]!.rotation.x = -0.45;
     arms[1]!.rotation.x = -0.1;
     head.rotation.set(-0.38, 0.02, 0);
-    paper.position.set(0.06, 0.42, 0.16);
+    paper.position.set(-0.23, 0.91, 0.17);
     paper.rotation.set(-0.9, Math.PI, 0.4);
-    bag.position.set(SEAT_X - 0.05, SEAT_Y + 0.11, SEAT_Z + 0.44);
+    bag.position.set(SEAT_X - 0.05, 0.126, SEAT_Z + 0.44);
     bag.rotation.y = 0.3;
+  };
+
+  const bagGrip = new Vector3(0, -0.34, 0.02);
+  const carryBag = () => {
+    const hand = fig.elbows[1]!;
+    Vector3.TransformCoordinatesToRef(bagGrip, hand.computeWorldMatrix(true), bag.position);
+    bag.position.y -= 0.153;
+    bag.rotation.y = g.rotation.y;
   };
 
   const api: Commuter = {
@@ -299,8 +317,17 @@ export function buildCommuter(
           const lift = Math.min(1, gatherT / 1.5);
           // paper folds down to the lap, chin comes off the page —
           // the read of a man winding up his sit
-          paper.rotation.x = -0.5 - lift * 0.5;
-          paper.position.y = 0.52 - lift * 0.24;
+          paper.rotation.x = Math.PI / 2 - 0.41 + lift * 0.45;
+          paper.position.y = 1.14 - lift * 0.22;
+          const rise = Math.max(0, (lift - 0.4) / 0.6);
+          const stand = rise * rise * (3 - 2 * rise);
+          g.position.y = SEAT_Y * (1 - stand);
+          for (let i = 0; i < 2; i++) {
+            hips[i]!.rotation.x = -1.46 * (1 - stand);
+            fig.knees[i]!.rotation.x = 1.45 * (1 - stand);
+            fig.elbows[i]!.rotation.x = -0.76 * (1 - stand);
+            arms[i]!.rotation.z = (i === 0 ? 0.25 : -0.25) * (1 - stand);
+          }
           head.rotation.x = 0.42 - lift * 0.3;
           if (gatherT >= 1.5) {
             departPhase = "walk";
@@ -336,7 +363,7 @@ export function buildCommuter(
           } else if (blockedNow) {
             // halted a stride out: settle the limbs, lift his chin
             // off the route, and watch the reason he's waiting
-            for (const a of [...hips, ...arms]) a.rotation.x *= 0.85;
+            for (const a of [...hips, ...arms, ...fig.knees]) a.rotation.x *= 0.85;
             p.y = 0;
             const hx = playerPos.x - p.x;
             const hz = playerPos.z - p.z;
@@ -345,7 +372,7 @@ export function buildCommuter(
             head.rotation.y = head.rotation.y * 0.88 + hyaw * 0.12;
             head.rotation.x += (0.06 - head.rotation.x) * 0.12;
             paper.position.set(-0.16, 1.08, dir * 0.05);
-            bag.position.set(p.x + 0.24, 0.52, p.z);
+            carryBag();
             return;
           } else {
             // cross to the west lane first, then straight down the route
@@ -367,13 +394,14 @@ export function buildCommuter(
           hips[1]!.rotation.x = -swing * 0.5;
           arms[0]!.rotation.x = -swing * 0.28;
           arms[1]!.rotation.x = swing * 0.28;
+          fig.knees[0]!.rotation.x = Math.max(0, swing) * 0.3;
+          fig.knees[1]!.rotation.x = Math.max(0, -swing) * 0.3;
           g.rotation.y = dir > 0 ? 0 : Math.PI;
           // paper tucked under the near arm (local — it rides g),
           // bag carried at his side (root-level, world coords)
           paper.position.set(-0.16, 1.08, dir * 0.05);
           paper.rotation.set(-1.2, 0, 0.3);
-          bag.position.set(p.x + 0.24, 0.52, p.z);
-          bag.rotation.y = g.rotation.y;
+          carryBag();
           doorWanted = !depart!.north && p.z > 49;
           if (!depart!.north && p.z > 56.5) {
             // through the inner door and off the route
@@ -386,6 +414,7 @@ export function buildCommuter(
             // the north end never opens — he stands facing it
             departPhase = "wait";
             p.y = 0;
+            for (const knee of fig.knees) knee.rotation.x = 0;
             g.rotation.y = Math.PI;
             hips[0]!.rotation.x = 0;
             hips[1]!.rotation.x = 0;
@@ -393,7 +422,7 @@ export function buildCommuter(
             arms[1]!.rotation.x = -0.12;
             head.rotation.x = -0.1;
             paper.position.set(-0.16, 1.08, -0.05);
-            bag.position.set(p.x + 0.24, 0.52, p.z);
+            carryBag();
           }
           return;
         }
@@ -422,8 +451,8 @@ export function buildCommuter(
         greetT -= dt;
         const lift = Math.min(1, (1.15 - greetT) * 4) * Math.min(1, greetT * 3);
         head.rotation.x = 0.42 - lift * 0.55; // chin up, off the page
-        paper.position.y = 0.52 - lift * 0.08;
-        paper.rotation.x = -0.5 - lift * 0.2;
+        paper.position.y = 1.14 - lift * 0.08;
+        paper.rotation.x = Math.PI / 2 - 0.41 + lift * 0.2;
         return; // the greeting holds his pose for its beat
       }
       // a man asleep doesn't greet, glance, or turn pages — only
@@ -438,7 +467,7 @@ export function buildCommuter(
           head.rotation.x = 0.42 + sink * 0.43;
           arms[0]!.rotation.x = -0.62 + sink * 0.27;
           arms[1]!.rotation.x = -0.7 + sink * 0.38;
-          paper.position.y = 0.52 - sink * 0.18;
+          paper.position.y = 1.14 - sink * 0.23;
           paper.rotation.z = 0.06 + sink * 0.12;
           if (dozeTransT <= 0) doze();
         } else {
@@ -489,9 +518,45 @@ export function buildCommuter(
       }
       if (pageTurnT > 0) {
         pageTurnT = Math.max(0, pageTurnT - dt);
-        arms[1]!.rotation.x = -0.7 - 0.35 * Math.sin((pageTurnT / 0.38) * Math.PI);
+        const turn = Math.sin((pageTurnT / 0.38) * Math.PI);
+        arms[1]!.rotation.x = -0.7 - 0.17 * turn;
+        paper.rotation.z = 0.055 + 0.23 * turn;
       }
     },
   };
   return api;
+}
+
+/** Newsprint surface shared with the blank-paper anomaly's reset. */
+export function paintCommuterPaper(texture: DynamicTexture, blank = false): void {
+  const c = texture.getContext() as unknown as CanvasRenderingContext2D;
+  const { width, height } = texture.getSize();
+  c.save();
+  c.scale(width / 256, height / 192);
+  c.fillStyle = "#d3cbbb";
+  c.fillRect(0, 0, 256, 192);
+  if (!blank) {
+    c.fillStyle = "#3c3c34";
+    c.font = "bold 29px Georgia, serif";
+    c.fillText("CITY EDITION", 13, 35);
+    c.fillRect(12, 43, 232, 2);
+    c.font = "bold 12px Georgia, serif";
+    c.fillText("LATE SERVICE UPDATE", 12, 61);
+    c.fillStyle = "#8b8677";
+    c.fillRect(12, 71, 101, 53);
+    c.fillStyle = "#625e51";
+    for (const [col, start] of [
+      [12, 133],
+      [91, 133],
+      [170, 72],
+    ]) {
+      for (let y = start!; y < 179; y += 6) {
+        c.fillRect(col!, y, 58 + ((y * 17 + col!) % 16), 1.5);
+      }
+    }
+    c.fillStyle = "#18181022";
+    c.fillRect(125, 4, 3, 184);
+  }
+  c.restore();
+  texture.update();
 }

@@ -19,6 +19,8 @@ import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
@@ -35,13 +37,16 @@ export interface Figure {
   headPivot: TransformNode;
   /** leg pivots at hip height, [L, R] */
   hips: TransformNode[];
+  knees: TransformNode[];
   /** arm pivots at shoulder height, [L, R] */
   arms: TransformNode[];
+  elbows: TransformNode[];
   headMesh: AbstractMesh;
 }
 
 export interface FigureOpts {
   kind: "inspector" | "silhouette";
+  civilian?: boolean;
   /** force every part to one material (emissive silhouettes etc.) */
   material?: Material;
   /** ~1.06 = the 1.9 m watcher build */
@@ -330,6 +335,57 @@ function capsule(
   return m;
 }
 
+type ProfileRing = [height: number, halfWidth: number, halfDepth: number, depthOffset?: number];
+
+/** Smooth cross-sections give clothes their actual silhouette and carry a continuous UV seam. */
+function tailoredMesh(
+  name: string,
+  scene: Scene,
+  parent: TransformNode,
+  material: Material,
+  profile: ProfileRing[],
+): Mesh {
+  const sides = 24;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const uvs: number[] = [];
+  for (const [i, [y, rx, rz, offset = 0]] of profile.entries()) {
+    for (let j = 0; j <= sides; j++) {
+      const a = (j / sides) * Math.PI * 2;
+      positions.push(rx * Math.sin(a), y, offset + rz * Math.cos(a));
+      uvs.push(j / sides, i / (profile.length - 1));
+      if (i && j < sides) {
+        const top = i * (sides + 1) + j;
+        const bottom = top - sides - 1;
+        indices.push(bottom, top, bottom + 1, bottom + 1, top, top + 1);
+      }
+    }
+  }
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  for (let i = 0; i < profile.length; i++) {
+    const a = i * (sides + 1) * 3;
+    const b = a + sides * 3;
+    const normal = new Vector3(
+      normals[a]! + normals[b]!,
+      normals[a + 1]! + normals[b + 1]!,
+      normals[a + 2]! + normals[b + 2]!,
+    ).normalize();
+    normals.splice(a, 3, normal.x, normal.y, normal.z);
+    normals.splice(b, 3, normal.x, normal.y, normal.z);
+  }
+  const mesh = new Mesh(name, scene);
+  const data = new VertexData();
+  data.positions = positions;
+  data.indices = indices;
+  data.normals = normals;
+  data.uvs = uvs;
+  data.applyToMesh(mesh);
+  mesh.parent = parent;
+  mesh.material = material;
+  return mesh;
+}
+
 /**
  * Build a ~1.78 m figure rooted at `parent`, feet at y=0, facing +Z.
  * Height scale applies to the root node.
@@ -346,7 +402,11 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
   // materials — inspector palette unless overridden
   const coat = new StandardMaterial(`${name}.coat`, scene);
   // darker slate — under direct troffers 0.1 still read as pale mannequin
-  coat.diffuseColor = sil ? new Color3(0.02, 0.02, 0.03) : new Color3(0.05, 0.055, 0.07);
+  coat.diffuseColor = sil
+    ? new Color3(0.02, 0.02, 0.03)
+    : opts.civilian
+      ? new Color3(0.25, 0.19, 0.12)
+      : new Color3(0.11, 0.16, 0.19);
   coat.specularColor = new Color3(0.015, 0.015, 0.015);
   coat.specularPower = 128;
   if (!sil) {
@@ -370,90 +430,187 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     coat.diffuseTexture = weave;
   }
   const skin = new StandardMaterial(`${name}.skin`, scene);
-  skin.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.4, 0.34, 0.3);
-  skin.specularColor = new Color3(0.03, 0.03, 0.03);
+  skin.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.21, 0.16, 0.13);
+  skin.specularColor = new Color3(0.008, 0.008, 0.008);
+  if (!sil) skin.emissiveColor.set(0.072, 0.049, 0.035);
   // relief skin runs dimmer — small protruding faces catch the troffers
   // directly and blow out at full skin brightness
   const skinRelief = new StandardMaterial(`${name}.skin.relief`, scene);
-  skinRelief.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.21, 0.18, 0.16);
-  skinRelief.specularColor = new Color3(0.02, 0.02, 0.02);
+  skinRelief.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.18, 0.126, 0.095);
+  skinRelief.specularColor = new Color3(0.006, 0.006, 0.006);
+  if (!sil) skinRelief.emissiveColor.set(0.063, 0.042, 0.032);
   const card = new StandardMaterial(`${name}.card`, scene);
   card.diffuseColor = new Color3(0.8, 0.79, 0.74);
   card.emissiveColor = new Color3(0.18, 0.18, 0.16);
   card.specularColor = new Color3(0.04, 0.04, 0.04);
   const shoeMat = new StandardMaterial(`${name}.shoe`, scene);
   shoeMat.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.05, 0.05, 0.06);
-  shoeMat.specularColor = new Color3(0.06, 0.06, 0.06);
+  shoeMat.specularColor = new Color3(0.014, 0.014, 0.014);
   const use = (m: Material) => one ?? m;
 
-  // ─── legs on hip pivots, shoes riding the leg end ────────────────
+  const trousers = new StandardMaterial(`${name}.trousers`, scene);
+  trousers.diffuseColor = opts.civilian ? new Color3(0.09, 0.12, 0.18) : new Color3(0.075, 0.094, 0.11);
+  trousers.diffuseTexture = coat.diffuseTexture;
+  trousers.specularColor = Color3.Black();
   const hips: TransformNode[] = [];
+  const knees: TransformNode[] = [];
   for (const sx of [-1, 1]) {
     const hip = new TransformNode(`${name}.hip.${sx}`, scene);
     hip.parent = g;
-    hip.position = new Vector3(sx * 0.11, 0.86, 0);
-    // Trouser legs have a soft, tailored silhouette and round into the knee
-    // instead of ending as rectangular prisms.
-    capsule(`${name}.leg.${sx}`, 0.8, 0.082, use(coat), scene, hip, 0, -0.41, 0, 0.94, 0.86);
-    // shoe — slightly forward of the leg axis, swings with the stride
-    box(`${name}.shoe.${sx}`, 0.13, 0.09, 0.27, use(shoeMat), scene, hip, 0, -0.81, 0.05);
+    hip.position.set(sx * 0.105, 0.86, 0);
+    tailoredMesh(`${name}.leg.${sx}`, scene, hip, use(trousers), [
+      [-0.43, 0.034, 0.04],
+      [-0.39, 0.06, 0.061, 0.015],
+      [-0.29, 0.072, 0.068, 0.013],
+      [-0.16, 0.084, 0.082],
+      [-0.04, 0.09, 0.09],
+      [0.06, 0.074, 0.082],
+    ]);
+    const knee = new TransformNode(`${name}.knee.${sx}`, scene);
+    knee.parent = hip;
+    knee.position.y = -0.39;
+    tailoredMesh(`${name}.calf.${sx}`, scene, knee, use(trousers), [
+      [-0.405, 0.048, 0.05],
+      [-0.375, 0.052, 0.054, 0.01],
+      [-0.34, 0.056, 0.058],
+      [-0.23, 0.054, 0.058, -0.011],
+      [-0.11, 0.067, 0.065, -0.013],
+      [0.04, 0.051, 0.055],
+    ]);
+    tailoredMesh(`${name}.shoe.${sx}`, scene, knee, use(shoeMat), [
+      [-0.47, 0.001, 0.001, 0.045],
+      [-0.464, 0.062, 0.127, 0.056],
+      [-0.447, 0.063, 0.13, 0.055],
+      [-0.425, 0.061, 0.125, 0.053],
+      [-0.4, 0.054, 0.103, 0.035],
+      [-0.362, 0.046, 0.059, -0.004],
+      [-0.35, 0.001, 0.001],
+    ]);
+    if (!sil) {
+      for (const dz of [0.017, 0.037, 0.057]) {
+        box(
+          `${name}.laces.${sx}.${dz}`,
+          0.059,
+          0.004,
+          0.005,
+          use(trousers),
+          scene,
+          knee,
+          0,
+          -0.379 - dz * 0.47,
+          dz,
+        );
+      }
+    }
     hips.push(hip);
+    knees.push(knee);
   }
 
-  // ─── coat: hem → waist → chest → shoulders (tapered, not a slab) ─
-  // One continuous, softly tapered jacket replaces the stack of hard
-  // blocks. A small shoulder mantle gives the coat its natural slope.
-  capsule(`${name}.coat.hem`, 0.96, 0.235, use(coat), scene, g, 0, 1.12, 0, 1.05, 0.62);
-  capsule(`${name}.shoulders`, 0.4, 0.145, use(coat), scene, g, 0, 1.48, 0, 1.95, 0.95);
+  tailoredMesh(`${name}.coat.hem`, scene, g, use(coat), [
+    [0.819, 0.168, 0.105, -0.014],
+    [0.85, 0.185, 0.119],
+    [0.96, 0.172, 0.114, -0.013],
+    [1.07, 0.157, 0.108, -0.014],
+    [1.18, 0.175, 0.122],
+    [1.28, 0.205, 0.133],
+    [1.38, 0.219, 0.123, -0.007],
+    [1.44, 0.22, 0.111, -0.011],
+    [1.49, 0.175, 0.092, -0.012],
+    [1.53, 0.089, 0.068, -0.008],
+    [1.54, 0.049, 0.051],
+  ]);
 
   if (!sil) {
-    // hi-vis band — the Authority's inspectors wear one
     const band = new StandardMaterial(`${name}.band`, scene);
-    band.emissiveColor = new Color3(0.9, 0.68, 0.22).scale(0.55);
-    band.disableLighting = true;
-    box(`${name}.stripe`, 0.45, 0.09, 0.26, band, scene, g, 0, 1.28, 0);
-    // collar + lapels — the coat closes up the front
-    box(`${name}.collar`, 0.3, 0.07, 0.24, use(coat), scene, g, 0, 1.585, 0.01);
-    // chest ID card — a white clip badge on the left breast
-    box(`${name}.idcard`, 0.05, 0.07, 0.008, card, scene, g, 0.11, 1.37, 0.128);
-    const lapel = new StandardMaterial(`${name}.lapel`, scene);
-    lapel.diffuseColor = new Color3(0.05, 0.055, 0.065);
-    // thin angled panels catch a white specular streak under the
-    // troffers — keep them near-matte so they read as dark lapels
-    lapel.specularColor = new Color3(0.01, 0.01, 0.01);
-    // lapels — narrow panels meeting at the sternum in a V below the
-    // collar, not strap bars across the chest
+    band.diffuseColor = new Color3(0.62, 0.46, 0.085);
+    band.emissiveColor = new Color3(0.13, 0.092, 0.012);
+    tailoredMesh(`${name}.stripe`, scene, g, band, [
+      [1.233, 0.194, 0.131],
+      [1.247, 0.199, 0.134],
+      [1.259, 0.203, 0.135],
+    ]);
+    box(`${name}.idcard`, 0.056, 0.077, 0.008, card, scene, g, 0.105, 1.354, 0.114);
+    const trim = new StandardMaterial(`${name}.lapel`, scene);
+    trim.diffuseColor = coat.diffuseColor.scale(0.54);
+    trim.specularColor = new Color3(0.015, 0.015, 0.015);
     for (const sx of [-1, 1]) {
-      const l = box(`${name}.lapel.${sx}`, 0.07, 0.3, 0.01, lapel, scene, g, sx * 0.065, 1.42, 0.132);
-      l.rotation.z = -sx * 0.38;
-      l.rotation.x = -0.05;
+      const l = box(`${name}.lapel.${sx}`, 0.039, 0.17, 0.008, trim, scene, g, sx * 0.047, 1.453, 0.1);
+      l.rotation.z = -sx * 0.44;
+      l.rotation.x = -0.3;
+      box(`${name}.pocket.${sx}`, 0.076, 0.021, 0.009, trim, scene, g, sx * 0.102, 1.024, 0.095).rotation.z =
+        -sx * 0.22;
     }
-    // placket — the closed coat front: a thin stepped seam down the
-    // sternum, following each torso segment's own front face
-    for (const [py, h, fz] of [
-      [1.3, 0.32, 0.128],
-      [1.02, 0.28, 0.118],
-      [0.72, 0.38, 0.133],
-    ] as const) {
-      box(`${name}.placket.${py}`, 0.022, h, 0.01, lapel, scene, g, 0, py, fz);
+    for (const [y, z] of [
+      [0.9, 0.117],
+      [1.04, 0.103],
+      [1.18, 0.124],
+      [1.32, 0.133],
+    ]) {
+      const button = CreateSphere(`${name}.button.${y}`, { diameter: 0.019, segments: 8 }, scene);
+      button.parent = g;
+      button.material = trim;
+      button.scaling.z = 0.26;
+      button.position.set(0, y!, z!);
     }
     // neck
-    const neck = CreateCylinder(`${name}.neck`, { height: 0.1, diameter: 0.11, tessellation: 10 }, scene);
+    const neck = CreateCylinder(
+      `${name}.neck`,
+      { height: 0.159, diameterTop: 0.093, diameterBottom: 0.126, tessellation: 18 },
+      scene,
+    );
     neck.material = use(skin);
-    neck.position = new Vector3(0, 1.6, 0);
+    neck.position = new Vector3(0, 1.572, 0);
     neck.parent = g;
   }
 
-  // ─── arms on shoulder pivots — sleeve tapering to a bare hand ────
   const arms: TransformNode[] = [];
+  const elbows: TransformNode[] = [];
   for (const sx of [-1, 1]) {
     const arm = new TransformNode(`${name}.arm.${sx}`, scene);
     arm.parent = g;
-    arm.position = new Vector3(sx * 0.31, 1.48, 0);
-    capsule(`${name}.sleeve.up.${sx}`, 0.37, 0.075, use(coat), scene, arm, 0, -0.19, 0, 0.9, 0.86);
-    capsule(`${name}.sleeve.lo.${sx}`, 0.34, 0.06, use(coat), scene, arm, 0, -0.48, 0.005, 0.9, 0.86);
-    if (!sil) capsule(`${name}.hand.${sx}`, 0.12, 0.038, use(skin), scene, arm, 0, -0.655, 0.018, 0.8, 0.72);
+    arm.position.set(sx * 0.207, 1.43, -0.005);
+    const upperSleeve = tailoredMesh(`${name}.sleeve.up.${sx}`, scene, arm, use(coat), [
+      [-0.326, 0.043, 0.047],
+      [-0.268, 0.053, 0.057, 0.004],
+      [-0.16, 0.066, 0.072],
+      [-0.067, 0.076, 0.08],
+      [0.008, 0.075, 0.074, 0.003],
+      [0.056, 0.048, 0.057],
+      [0.075, 0.001, 0.001],
+    ]);
+    upperSleeve.position.x = sx * 0.029;
+    const elbow = new TransformNode(`${name}.elbow.${sx}`, scene);
+    elbow.parent = arm;
+    elbow.position.set(sx * 0.035, -0.295, 0.004);
+    tailoredMesh(`${name}.sleeve.lo.${sx}`, scene, elbow, use(coat), [
+      [-0.273, 0.04, 0.042],
+      [-0.251, 0.043, 0.047, 0.003],
+      [-0.18, 0.048, 0.048],
+      [-0.083, 0.056, 0.055],
+      [0.027, 0.054, 0.055],
+    ]);
+    if (!sil) {
+      capsule(`${name}.hand.${sx}`, 0.103, 0.037, use(skin), scene, elbow, 0, -0.305, 0.011, 0.73, 0.94);
+      for (let i = 0; i < 4; i++) {
+        const digit = capsule(
+          `${name}.finger.${sx}.${i}`,
+          0.064 - i * 0.004,
+          0.008,
+          use(skin),
+          scene,
+          elbow,
+          0.011 - i * 0.008,
+          -0.354 + i * 0.005,
+          0.029 - i * 0.005,
+          0.9,
+          0.95,
+        );
+        digit.rotation.x = -0.25;
+      }
+      capsule(`${name}.thumb.${sx}`, 0.058, 0.013, use(skin), scene, elbow, -sx * 0.025, -0.306, 0.026);
+    }
     arms.push(arm);
+    elbows.push(elbow);
   }
 
   // ─── head: sphere skull (elongated for silhouettes), hair, face ──
@@ -494,18 +651,45 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     // face plate — drawn texture on a thin slab against the skull front
     const faceMat = new StandardMaterial(`${name}.face`, scene);
     faceMat.diffuseTexture = faceTexture(`${name}.face.tex`, scene);
+    faceMat.diffuseColor.set(0.24, 0.22, 0.2);
+    faceMat.emissiveTexture = faceMat.diffuseTexture;
+    faceMat.emissiveColor.set(0.28, 0.237, 0.2);
     // near-zero specular — the plate was catching a white glint blob
     faceMat.specularColor = new Color3(0.004, 0.004, 0.004);
     faceMat.specularPower = 128;
     faceMat.useAlphaFromDiffuseTexture = true;
-    const face = CreatePlane(`${name}.faceplate`, { width: 0.17, height: 0.22 }, scene);
+    const face = CreatePlane(`${name}.faceplate`, { width: 0.183, height: 0.239, updatable: true }, scene);
+    const faceData = VertexData.CreatePlane({ width: 0.183, height: 0.239 });
+    const facePositions: number[] = [];
+    const faceNormals: number[] = [];
+    const faceUvs: number[] = [];
+    const faceIndices: number[] = [];
+    const segments = 18;
+    for (let j = 0; j <= segments; j++) {
+      for (let i = 0; i <= segments; i++) {
+        const u = i / segments;
+        const v = j / segments;
+        const x = (u - 0.5) * 0.196;
+        const y = 0.067 + v * 0.24;
+        const nx = x / 0.1175;
+        const ny = (y - 0.19) / 0.1504;
+        const nz = Math.sqrt(Math.max(0.025, 1 - nx * nx - ny * ny));
+        facePositions.push(x, y, 0.113 * nz + 0.0018);
+        faceNormals.push(nx, ny, nz);
+        faceUvs.push(u, v);
+        if (i < segments && j < segments) {
+          const a = j * (segments + 1) + i;
+          const b = a + segments + 1;
+          faceIndices.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    faceData.positions = facePositions;
+    faceData.normals = faceNormals;
+    faceData.uvs = faceUvs;
+    faceData.indices = faceIndices;
+    faceData.applyToMesh(face);
     face.material = faceMat;
-    // proud of the skull's front tip (z≈0.1056) — it poked through as a
-    // pale diamond artifact before. A single-sided plane, not a box: a
-    // box's rear face mapped the same texture and read as a face on the
-    // back of the head from behind.
-    face.position = new Vector3(0, 0.17, 0.112);
-    face.rotation.y = Math.PI;
     face.parent = headPivot;
     // dimensional relief — the painted plate reads at a glance, but up
     // close a real nose / cheekbones / jaw edges make him a person
@@ -531,11 +715,11 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     noseTip.scaling.set(0.9, 0.7, 0.75);
     noseTip.parent = headPivot;
     const eyeWhite = new StandardMaterial(`${name}.eye.white`, scene);
-    eyeWhite.diffuseColor = new Color3(0.58, 0.54, 0.48);
-    eyeWhite.specularColor = new Color3(0.1, 0.1, 0.1);
+    eyeWhite.diffuseColor = new Color3(0.24, 0.225, 0.2);
+    eyeWhite.specularColor = new Color3(0.022, 0.022, 0.022);
     const iris = new StandardMaterial(`${name}.eye.iris`, scene);
     iris.diffuseColor = new Color3(0.16, 0.12, 0.09);
-    iris.specularColor = new Color3(0.3, 0.3, 0.3);
+    iris.specularColor = new Color3(0.05, 0.05, 0.05);
     for (const sx of [-1, 1]) {
       const eye = CreateSphere(`${name}.feat.eye.${sx}`, { diameter: 0.034, segments: 16 }, scene);
       eye.material = use(eyeWhite);
@@ -577,31 +761,6 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
       ear.parent = headPivot;
     }
   }
-  if (!sil) {
-    // real hands at the sleeve ends — a finger block + thumb stub where
-    // the mitten slab was, wrist cuff band closing the sleeve, and soft
-    // caps on the shoulder slab's hard ends
-    for (const sx of [-1, 1]) {
-      const arm = arms[sx < 0 ? 0 : 1]!;
-      box(`${name}.feat.fingers.${sx}`, 0.068, 0.07, 0.02, use(skinRelief), scene, arm, 0, -0.715, 0.022);
-      box(
-        `${name}.feat.thumb.${sx}`,
-        0.018,
-        0.046,
-        0.02,
-        use(skinRelief),
-        scene,
-        arm,
-        -sx * 0.03,
-        -0.655,
-        0.028,
-      );
-      box(`${name}.feat.cuff.${sx}`, 0.1, 0.032, 0.112, use(coat), scene, arm, 0, -0.575, 0.006);
-      const cap = box(`${name}.feat.shcap.${sx}`, 0.14, 0.1, 0.28, use(coat), scene, g, sx * 0.3, 1.5, 0);
-      cap.rotation.z = sx * 0.24;
-    }
-  }
-
   // contact shadow — rides the root so it follows patrols and freezes
   // with watchers; the stride bob lifts it at most 3 cm, invisible
   const shadowMat = new StandardMaterial(`${name}.blobshadow`, scene);
@@ -616,5 +775,5 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
   blob.position = new Vector3(0, 0.012, 0);
   blob.parent = g;
 
-  return { root: g, headPivot, hips, arms, headMesh };
+  return { root: g, headPivot, hips, knees, arms, elbows, headMesh };
 }

@@ -207,6 +207,7 @@ export class App {
       },
       {
         reducedEffects: settings.accessibility.reducedMotion,
+        reducedStartle: settings.accessibility.reduceStartle,
         visualCues: settings.accessibility.visualSoundCues,
       },
       this.params.practice,
@@ -550,6 +551,7 @@ export class App {
     this.audio.applyVolumes();
     this.loop?.setAnomalyContext({
       reducedEffects: s.accessibility.reducedMotion,
+      reducedStartle: s.accessibility.reduceStartle,
       visualCues: s.accessibility.visualSoundCues,
     });
     this.save.persist();

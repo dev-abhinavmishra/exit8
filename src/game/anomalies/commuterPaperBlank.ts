@@ -5,6 +5,7 @@
  */
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { paintCommuterPaper } from "../../world/generation/commuter";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 
 export const commuterPaperBlank: AnomalyDef = {
@@ -24,26 +25,11 @@ export const commuterPaperBlank: AnomalyDef = {
     const tex = (paper?.material as StandardMaterial | undefined)?.diffuseTexture as
       DynamicTexture | undefined;
     if (!tex) return { update() {}, cleanup() {} };
-    const paint = (blank: boolean) => {
-      const pc = tex.getContext();
-      pc.fillStyle = "#b9b4a6";
-      pc.fillRect(0, 0, 128, 96);
-      if (!blank) {
-        pc.fillStyle = "#4a463c";
-        pc.fillRect(8, 8, 112, 12);
-        pc.fillStyle = "#6f6a5c";
-        for (let i = 0; i < 6; i++) {
-          pc.fillRect(8, 28 + i * 10, 52, 4);
-          pc.fillRect(68, 28 + i * 10, 52, 4);
-        }
-      }
-      tex.update();
-    };
-    paint(true);
+    paintCommuterPaper(tex, true);
     return {
       update() {},
       cleanup() {
-        paint(false);
+        paintCommuterPaper(tex);
       },
     };
   },

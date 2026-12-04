@@ -67,6 +67,7 @@ export class GameUi {
 
     this.captions = document.createElement("div");
     this.captions.className = "na-captions";
+    this.captions.setAttribute("role", "log");
     this.root.appendChild(this.captions);
 
     this.debugEl = document.createElement("div");
@@ -122,57 +123,92 @@ export class GameUi {
 
   // ── screens ────────────────────────────────────────────────────
   private buildStart(): HTMLDivElement {
-    const { panel, body } = this.panel(FICTION_SUB(), "EXIT 8");
-    const brief = document.createElement("p");
-    brief.className = "na-brief";
-    brief.textContent = COPY.startScreen.brief.join("\n");
-    body.appendChild(brief);
-    body.appendChild(
-      this.btn(COPY.startScreen.begin, "new inspection run", () => this.cb.onStart(), "primary"),
+    const home = document.createElement("main");
+    home.className = "na-home";
+    home.innerHTML = `
+      <div class="na-home-brand">
+        <span class="na-home-mark" aria-hidden="true"></span>
+        <span>Civic Works Authority<span class="division">Route Integrity Division</span></span>
+      </div>
+      <section class="na-home-menu" aria-labelledby="na-home-title">
+        <p class="na-home-eyebrow">Inspection Loop 7</p>
+        <h1 id="na-home-title">EXIT <span>8</span></h1>
+        <p class="na-home-intro">Walk the concourse. Learn what belongs there. Report anything that changes.</p>
+        <div class="na-home-actions"></div>
+      </section>
+      <section class="na-home-art" aria-label="Inspection rules">
+        <div class="na-briefing">
+          <h2>Route briefing</h2>
+          <div class="na-briefing-rules">
+            <p><span aria-hidden="true">↑</span><b>Route clear</b><small>Continue to the south inspection point.</small></p>
+            <p><span aria-hidden="true">↶</span><b>Something changed</b><small>Turn back to report a divergence.</small></p>
+          </div>
+        </div>
+      </section>
+      <footer class="na-home-footer">
+        <p class="na-note" id="na-start-note"></p>
+        <nav aria-label="Main menu"></nav>
+      </footer>
+    `;
+
+    const actions = home.querySelector(".na-home-actions")!;
+    const begin = this.btn(COPY.startScreen.begin, null, () => this.cb.onStart(), "primary na-begin");
+    const arrow = document.createElement("span");
+    arrow.className = "na-begin-arrow";
+    arrow.textContent = "→";
+    arrow.setAttribute("aria-hidden", "true");
+    begin.appendChild(arrow);
+    actions.appendChild(begin);
+
+    const modes = document.createElement("div");
+    modes.className = "na-home-modes";
+    this.dailyBtn = this.btn("DAILY ROUTE", "Today’s shared route", () => this.cb.onDaily());
+    modes.append(
+      this.dailyBtn,
+      this.btn("PRACTICE ROUTE", "Endless loops with feedback", () => this.cb.onPractice()),
     );
-    this.dailyBtn = this.btn("DAILY ROUTE", "same shift for everyone, today", () => this.cb.onDaily());
-    body.appendChild(this.dailyBtn);
-    body.appendChild(
-      this.btn("PRACTICE ROUTE", "endless loops · judgment feedback · no stakes", () => this.cb.onPractice()),
-    );
-    // custom seed: a named shift code — same seed always means the same
-    // route, so inspectors can compare notes
-    const row = document.createElement("div");
-    row.className = "na-route-row";
-    const seedIn = document.createElement("input");
-    seedIn.className = "na-seed-in";
-    seedIn.placeholder = "SHIFT CODE — e.g. ledger-7";
-    seedIn.maxLength = 48;
-    seedIn.setAttribute("aria-label", "custom route seed");
-    const go = this.btn("CUSTOM ROUTE", null, () => this.cb.onCustom(seedIn.value.trim()));
-    go.classList.add("na-seed-go");
-    seedIn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") this.cb.onCustom(seedIn.value.trim());
-      e.stopPropagation();
+    actions.appendChild(modes);
+
+    const custom = document.createElement("details");
+    custom.className = "na-custom";
+    const summary = document.createElement("summary");
+    summary.textContent = "Enter a shift code";
+    const form = document.createElement("form");
+    form.className = "na-route-row";
+    const seed = document.createElement("input");
+    seed.className = "na-seed-in";
+    seed.placeholder = "e.g. ledger-7";
+    seed.maxLength = 48;
+    seed.required = true;
+    seed.setAttribute("aria-label", "custom route seed");
+    seed.addEventListener("keydown", (e) => e.stopPropagation());
+    const go = document.createElement("button");
+    go.type = "submit";
+    go.className = "na-btn na-seed-go";
+    go.textContent = "CUSTOM ROUTE";
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = seed.value.trim();
+      if (code) this.cb.onCustom(code);
     });
-    row.appendChild(seedIn);
-    row.appendChild(go);
-    body.appendChild(row);
-    body.appendChild(
-      this.btn("ROUTE ARCHIVE", "case file — filed divergences & records", () => this.show("archive")),
+    form.append(seed, go);
+    custom.append(summary, form);
+    actions.appendChild(custom);
+
+    home.querySelector("nav")!.append(
+      this.btn("ROUTE ARCHIVE", null, () => this.show("archive")),
+      this.btn("SETTINGS", null, () => this.openSettingsFrom("start")),
+      this.btn("CREDITS", null, () => this.show("credits")),
     );
-    body.appendChild(this.btn("CREDITS", null, () => this.show("credits")));
-    body.appendChild(
-      this.btn("SETTINGS", "video · controls · audio · accessibility", () => this.openSettingsFrom("start")),
-    );
-    const note = document.createElement("p");
-    note.className = "na-note";
-    note.id = "na-start-note";
-    note.textContent =
-      "WebGPU preferred · WebGL 2 fallback · WASD to walk, mouse to look, hold Q to glance back, Esc pauses. Gamepad & touch supported.";
-    body.appendChild(note);
-    return this.screen("start", panel);
+    const note = home.querySelector("#na-start-note")!;
+    note.textContent = "WASD to move · Mouse to look · Q to glance back · Esc to pause";
+    return this.screen("start", home);
   }
 
   /** Label the daily-route button with today's date / filed state. */
   setDailyLabel(date: string, filed: boolean): void {
     const s = this.dailyBtn?.querySelector(".sub");
-    if (s) s.textContent = filed ? `${date} — already filed` : `${date} — same shift for everyone`;
+    if (s) s.textContent = filed ? `${date} · Filed` : `${date} · Shared route`;
   }
 
   setStartNote(text: string, warn = false): void {
@@ -332,16 +368,22 @@ export class GameUi {
     const { panel, body } = this.panel("FIELD KIT", "SETTINGS");
     const tabs = document.createElement("div");
     tabs.className = "na-tabs";
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "Settings categories");
     const panes = new Map<string, HTMLDivElement>();
     const mkTab = (id: string, label: string, build: (p: HTMLDivElement) => void) => {
       const b = document.createElement("button");
       b.textContent = label;
+      b.setAttribute("aria-pressed", String(id === "video"));
       const pane = document.createElement("div");
       build(pane);
       panes.set(id, pane);
       b.addEventListener("click", () => {
         for (const [k, p] of panes) p.style.display = k === id ? "block" : "none";
-        for (const bb of Array.from(tabs.children)) bb.classList.toggle("on", bb === b);
+        for (const bb of Array.from(tabs.children)) {
+          bb.classList.toggle("on", bb === b);
+          bb.setAttribute("aria-pressed", String(bb === b));
+        }
       });
       tabs.appendChild(b);
       return b;
@@ -768,8 +810,13 @@ export class GameUi {
     const h = document.createElement("div");
     h.className = "na-hud";
     h.innerHTML = `
-      <div class="loop-tag">LOOP <b class="n">01</b><span class="ch">CH I</span></div>
-      <div class="stability">STABILITY<b class="n">40</b><div class="bar"><i></i></div></div>
+      <div class="na-instrument">
+        <div class="loop-tag"><span>Loop</span><b class="n">01</b><span class="ch">CH I</span></div>
+        <div class="stability">
+          <div class="stability-reading"><span>Stability</span><b class="n">40</b></div>
+          <div class="bar" aria-hidden="true"><i></i></div>
+        </div>
+      </div>
       <div class="reticle"></div>
       <div class="use-prompt"></div>
       <div class="commit-hint">COMMIT AT AN INSPECTION POINT</div>
@@ -806,7 +853,15 @@ export class GameUi {
 
   /** Focus prompt under the reticle — "FIELD NOTE — …" / terminal labels. */
   setUsePrompt(text: string | null, key = "E"): void {
-    this.usePrompt.textContent = text ? `[${key}] ${text}` : "";
+    if (text && this.usePrompt.dataset.binding !== `${key}:${text}`) {
+      const binding = document.createElement("kbd");
+      binding.textContent = key;
+      this.usePrompt.replaceChildren(binding, document.createTextNode(text));
+      this.usePrompt.dataset.binding = `${key}:${text}`;
+    } else if (!text && this.usePrompt.dataset.binding) {
+      delete this.usePrompt.dataset.binding;
+      this.usePrompt.replaceChildren();
+    }
     this.usePrompt.classList.toggle("on", text !== null);
     this.touchUse?.classList.toggle("armed", text !== null);
   }
@@ -911,6 +966,7 @@ export class GameUi {
   }
 
   update(): void {
+    this.root.classList.toggle("reduced-motion", this.settings.accessibility.reducedMotion);
     const now = performance.now();
     while (this.captionQueue.length > 0 && this.captionQueue[0] && this.captionQueue[0].until < now) {
       const c = this.captionQueue.shift();

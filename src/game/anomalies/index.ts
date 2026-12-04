@@ -63,6 +63,7 @@ import { archivesOpen } from "./archivesOpen";
 import { archivesStaffed } from "./archivesStaffed";
 import { archivesSlam } from "./archivesSlam";
 import { staffroomAjar } from "./staffroomAjar";
+import { staffroomCompression } from "./staffroomCompression";
 import { staffroomOccupied } from "./staffroomOccupied";
 import { lockerBanging } from "./lockerBanging";
 import { corridorNarrow } from "./corridorNarrow";
@@ -486,6 +487,7 @@ export const ALL_ANOMALIES: AnomalyDef[] = [
   archivesStaffed,
   archivesSlam,
   staffroomAjar,
+  staffroomCompression,
   staffroomOccupied,
   lockerBanging,
   corridorNarrow,

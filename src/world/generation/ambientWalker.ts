@@ -11,7 +11,7 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import { buildFigure, type Figure } from "../figures";
 import type { MaterialSet } from "../materials/library";
@@ -82,20 +82,24 @@ export function buildAmbientWalker(
   // the case file he carries — a real clipboard: dark board, clip band,
   // a typed audit sheet with a red finding mark
   const clipMat = new StandardMaterial("ambient.walker.clip", scene);
-  clipMat.diffuseColor = new Color3(0.16, 0.13, 0.1);
+  clipMat.diffuseColor = new Color3(0.28, 0.19, 0.09);
   clipMat.specularColor = new Color3(0.03, 0.03, 0.03);
-  const clip = CreateBox("ambient.walker.clip", { width: 0.2, height: 0.28, depth: 0.018 }, scene);
+  const clip = CreateBox("ambient.walker.clip", { width: 0.235, height: 0.325, depth: 0.014 }, scene);
   clip.material = clipMat;
-  clip.position = new Vector3(0.02, -0.68, 0.1);
-  clip.parent = armPivots[0]!;
+  clip.position.set(-0.02, -0.28, 0.057);
+  clip.rotation.z = -0.14;
+  clip.parent = fig.elbows[0]!;
   const clipTex = new DynamicTexture("ambient.walker.clip.tex", { width: 128, height: 180 }, scene, true);
   const cc = clipTex.getContext() as unknown as CanvasRenderingContext2D;
   cc.fillStyle = "#e8e3d4";
-  cc.fillRect(8, 10, 112, 166); // sheet
+  cc.fillRect(0, 0, 128, 180); // sheet
   cc.fillStyle = "#8f8c82"; // metal clip band
   cc.fillRect(8, 10, 112, 16);
   cc.fillStyle = "#3c382f";
   cc.fillRect(52, 6, 24, 10); // clip tab
+  cc.fillStyle = "#252822";
+  cc.font = "bold 16px sans-serif";
+  cc.fillText("INSPECTION", 14, 33);
   cc.strokeStyle = "#4c463b";
   cc.lineWidth = 2;
   for (let i = 0; i < 9; i++) {
@@ -117,10 +121,11 @@ export function buildAmbientWalker(
   const clipFaceMat = new StandardMaterial("ambient.walker.clip.face", scene);
   clipFaceMat.diffuseTexture = clipTex;
   clipFaceMat.specularColor = new Color3(0.03, 0.03, 0.03);
-  const clipFace = CreatePlane("ambient.walker.clip.page", { width: 0.19, height: 0.27 }, scene);
+  const clipFace = CreatePlane("ambient.walker.clip.page", { width: 0.215, height: 0.3 }, scene);
   clipFace.material = clipFaceMat;
-  clipFace.position = new Vector3(0.02, -0.68, 0.111);
-  clipFace.parent = armPivots[0]!;
+  clipFace.position.set(0, 0, 0.008);
+  clipFace.rotation.y = Math.PI;
+  clipFace.parent = clip;
 
   let z = HOME_Z;
   let dir = 1; // walking south (+z) at loop start
@@ -170,7 +175,7 @@ export function buildAmbientWalker(
       lastPz = undefined;
       followSide = -2.7;
       fig.headPivot.rotation.setAll(0);
-      for (const pivot of [...legPivots, ...armPivots]) pivot.rotation.setAll(0);
+      for (const pivot of [...legPivots, ...armPivots, ...fig.knees, ...fig.elbows]) pivot.rotation.setAll(0);
       g.setEnabled(true);
       g.position.set(LANE_X, 0, z);
       g.rotation.set(0, dir > 0 ? 0 : Math.PI, 0);
@@ -222,6 +227,9 @@ export function buildAmbientWalker(
       const pace = mode === "crawl" ? 0.18 : mode === "fast" ? 1.9 : 1;
       bobT += dt * (mode === "crawl" ? 0.35 : mode === "fast" ? 1.7 : 1);
       if (mode === "absent") return;
+      for (const knee of fig.knees) knee.rotation.x = 0;
+      fig.elbows[0]!.rotation.x = -0.2; // low carry
+      fig.elbows[1]!.rotation.x = -0.08;
       const lane = mode === "offlane" ? -LANE_X : LANE_X;
       if (mode === "stare") {
         // dead still except the slightest drift of the head
@@ -387,7 +395,9 @@ export function buildAmbientWalker(
       legPivots[0]!.rotation.x = swing * 0.5;
       legPivots[1]!.rotation.x = -swing * 0.5;
       armPivots[0]!.rotation.x = -swing * 0.32;
-      armPivots[1]!.rotation.x = swing * 0.32;
+      armPivots[1]!.rotation.x = swing * 0.27;
+      fig.knees[0]!.rotation.x = Math.max(0, swing) * 0.36;
+      fig.knees[1]!.rotation.x = Math.max(0, -swing) * 0.36;
       // the read: clipboard arm rises toward the face, head bows over
       // it — eases in over the pause's first beat, settles out at the
       // end. Overrides the swing-zeroed arm while inspectT lasts.
@@ -395,7 +405,8 @@ export function buildAmbientWalker(
         const rise = Math.min(1, Math.max(0, PAUSE_S - pauseT - 0.15) * 3.2);
         const settle = Math.min(1, inspectT * 2.4);
         const lift = Math.min(rise, settle);
-        armPivots[0]!.rotation.x = -1.05 * lift;
+        armPivots[0]!.rotation.x = -0.74 * lift;
+        fig.elbows[0]!.rotation.x -= 0.65 * lift;
         fig.headPivot.rotation.x = 0.34 * lift;
       } else if (boardT > 0) {
         // reading the board: head tips up toward the ceiling-hung rows,
