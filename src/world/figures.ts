@@ -15,12 +15,14 @@
  * substring. Do not rename.
  */
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -295,6 +297,27 @@ function box(
   return m;
 }
 
+function capsule(
+  name: string,
+  height: number,
+  radius: number,
+  material: Material,
+  scene: Scene,
+  parent: TransformNode,
+  x: number,
+  y: number,
+  z: number,
+  sx = 1,
+  sz = 1,
+): AbstractMesh {
+  const m = CreateCapsule(name, { height, radius, tessellation: 16, capSubdivisions: 5 }, scene);
+  m.material = material;
+  m.position.set(x, y, z);
+  m.scaling.set(sx, 1, sz);
+  m.parent = parent;
+  return m;
+}
+
 /**
  * Build a ~1.78 m figure rooted at `parent`, feet at y=0, facing +Z.
  * Height scale applies to the root node.
@@ -314,6 +337,26 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
   coat.diffuseColor = sil ? new Color3(0.02, 0.02, 0.03) : new Color3(0.05, 0.055, 0.07);
   coat.specularColor = new Color3(0.015, 0.015, 0.015);
   coat.specularPower = 128;
+  if (!sil) {
+    const weave = new DynamicTexture(`${name}.coat.weave`, { width: 128, height: 128 }, scene, true);
+    const c = weave.getContext() as unknown as CanvasRenderingContext2D;
+    c.fillStyle = "#b8b8b4";
+    c.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 4) {
+      c.fillStyle = y % 8 === 0 ? "rgba(35,37,38,0.075)" : "rgba(255,255,255,0.045)";
+      c.fillRect(0, y, 128, 1);
+    }
+    for (let x = 0; x < 128; x += 4) {
+      c.fillStyle = x % 8 === 0 ? "rgba(255,255,255,0.045)" : "rgba(35,37,38,0.055)";
+      c.fillRect(x, 0, 1, 128);
+    }
+    weave.update();
+    weave.wrapU = Texture.WRAP_ADDRESSMODE;
+    weave.wrapV = Texture.WRAP_ADDRESSMODE;
+    weave.uScale = 2.5;
+    weave.vScale = 2.5;
+    coat.diffuseTexture = weave;
+  }
   const skin = new StandardMaterial(`${name}.skin`, scene);
   skin.diffuseColor = sil ? coat.diffuseColor.clone() : new Color3(0.4, 0.34, 0.3);
   skin.specularColor = new Color3(0.03, 0.03, 0.03);
@@ -337,17 +380,19 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     const hip = new TransformNode(`${name}.hip.${sx}`, scene);
     hip.parent = g;
     hip.position = new Vector3(sx * 0.11, 0.86, 0);
-    box(`${name}.leg.${sx}`, 0.14, 0.8, 0.15, use(coat), scene, hip, 0, -0.42, 0);
+    // Trouser legs have a soft, tailored silhouette and round into the knee
+    // instead of ending as rectangular prisms.
+    capsule(`${name}.leg.${sx}`, 0.8, 0.082, use(coat), scene, hip, 0, -0.41, 0, 0.94, 0.86);
     // shoe — slightly forward of the leg axis, swings with the stride
     box(`${name}.shoe.${sx}`, 0.13, 0.09, 0.27, use(shoeMat), scene, hip, 0, -0.81, 0.05);
     hips.push(hip);
   }
 
   // ─── coat: hem → waist → chest → shoulders (tapered, not a slab) ─
-  box(`${name}.coat.hem`, 0.46, 0.4, 0.26, use(coat), scene, g, 0, 0.72, 0);
-  box(`${name}.coat.waist`, 0.4, 0.3, 0.23, use(coat), scene, g, 0, 1.02, 0);
-  box(`${name}.chest`, 0.44, 0.4, 0.25, use(coat), scene, g, 0, 1.3, 0);
-  box(`${name}.shoulders`, 0.58, 0.12, 0.28, use(coat), scene, g, 0, 1.52, 0);
+  // One continuous, softly tapered jacket replaces the stack of hard
+  // blocks. A small shoulder mantle gives the coat its natural slope.
+  capsule(`${name}.coat.hem`, 0.96, 0.235, use(coat), scene, g, 0, 1.12, 0, 1.05, 0.62);
+  capsule(`${name}.shoulders`, 0.4, 0.145, use(coat), scene, g, 0, 1.48, 0, 1.95, 0.95);
 
   if (!sil) {
     // hi-vis band — the Authority's inspectors wear one
@@ -393,9 +438,9 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     const arm = new TransformNode(`${name}.arm.${sx}`, scene);
     arm.parent = g;
     arm.position = new Vector3(sx * 0.31, 1.48, 0);
-    box(`${name}.sleeve.up.${sx}`, 0.1, 0.34, 0.12, use(coat), scene, arm, 0, -0.17, 0);
-    box(`${name}.sleeve.lo.${sx}`, 0.088, 0.3, 0.1, use(coat), scene, arm, 0, -0.46, 0.005);
-    if (!sil) box(`${name}.hand.${sx}`, 0.075, 0.11, 0.08, use(skin), scene, arm, 0, -0.64, 0.01);
+    capsule(`${name}.sleeve.up.${sx}`, 0.37, 0.075, use(coat), scene, arm, 0, -0.19, 0, 0.9, 0.86);
+    capsule(`${name}.sleeve.lo.${sx}`, 0.34, 0.06, use(coat), scene, arm, 0, -0.48, 0.005, 0.9, 0.86);
+    if (!sil) capsule(`${name}.hand.${sx}`, 0.12, 0.038, use(skin), scene, arm, 0, -0.655, 0.018, 0.8, 0.72);
     arms.push(arm);
   }
 
@@ -403,7 +448,7 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
   const headPivot = new TransformNode(`${name}.headPivot`, scene);
   headPivot.parent = g;
   headPivot.position = new Vector3(0, 1.58, 0);
-  const headMesh = CreateSphere(`${name}.head`, { diameter: 0.22, segments: 10 }, scene);
+  const headMesh = CreateSphere(`${name}.head`, { diameter: 0.235, segments: 24 }, scene);
   headMesh.material = use(skin);
   headMesh.scaling = new Vector3(1, sil ? 1.5 : 1.28, 0.96);
   headMesh.position = new Vector3(0, 0.19, 0);
@@ -411,7 +456,7 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
   if (!sil) {
     // hair shell — a second squashed sphere tucked behind the face
     // line; covers crown + back of head under the cap
-    const hair = CreateSphere(`${name}.hair`, { diameter: 0.225, segments: 10 }, scene);
+    const hair = CreateSphere(`${name}.hair`, { diameter: 0.235, segments: 20 }, scene);
     hair.material = use(shoeMat);
     hair.scaling = new Vector3(1.0, 1.22, 0.92);
     hair.position = new Vector3(0, 0.215, -0.028);
@@ -455,34 +500,69 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
     // instead of a sticker on a sphere. Only front-facing relief: top
     // faces catch the troffers directly and blow out under bloom.
     // Shared `*.feat.*` prefix: walker.faceless hides them all.
-    box(`${name}.feat.nose`, 0.018, 0.045, 0.02, use(skinRelief), scene, headPivot, 0, 0.163, 0.114);
-    box(`${name}.feat.nosetip`, 0.026, 0.012, 0.022, use(skinRelief), scene, headPivot, 0, 0.136, 0.114);
+    capsule(
+      `${name}.feat.nose`,
+      0.052,
+      0.012,
+      use(skinRelief),
+      scene,
+      headPivot,
+      0,
+      0.165,
+      0.119,
+      0.76,
+      0.72,
+    );
+    const noseTip = CreateSphere(`${name}.feat.nosetip`, { diameter: 0.029, segments: 12 }, scene);
+    noseTip.material = use(skinRelief);
+    noseTip.position.set(0, 0.139, 0.126);
+    noseTip.scaling.set(0.9, 0.7, 0.75);
+    noseTip.parent = headPivot;
+    const eyeWhite = new StandardMaterial(`${name}.eye.white`, scene);
+    eyeWhite.diffuseColor = new Color3(0.58, 0.54, 0.48);
+    eyeWhite.specularColor = new Color3(0.1, 0.1, 0.1);
+    const iris = new StandardMaterial(`${name}.eye.iris`, scene);
+    iris.diffuseColor = new Color3(0.16, 0.12, 0.09);
+    iris.specularColor = new Color3(0.3, 0.3, 0.3);
     for (const sx of [-1, 1]) {
-      const cheek = box(
-        `${name}.feat.cheek.${sx}`,
-        0.024,
-        0.05,
-        0.018,
+      const eye = CreateSphere(`${name}.feat.eye.${sx}`, { diameter: 0.034, segments: 16 }, scene);
+      eye.material = use(eyeWhite);
+      eye.position.set(sx * 0.04, 0.207, 0.109);
+      eye.scaling.set(1, 0.42, 0.48);
+      eye.parent = headPivot;
+      const pupil = CreateSphere(`${name}.feat.iris.${sx}`, { diameter: 0.016, segments: 12 }, scene);
+      pupil.material = use(iris);
+      pupil.position.set(sx * 0.04, 0.206, 0.124);
+      pupil.scaling.set(0.9, 0.9, 0.55);
+      pupil.parent = headPivot;
+      const brow = capsule(
+        `${name}.feat.brow.${sx}`,
+        0.046,
+        0.007,
         use(skinRelief),
         scene,
         headPivot,
-        sx * 0.054,
-        0.16,
-        0.098,
+        sx * 0.04,
+        0.232,
+        0.111,
+        1.55,
+        0.7,
       );
+      brow.rotation.z = sx * 0.06;
+    }
+    // Rounded cheeks and ears break the mask-like plane of the old face.
+    for (const sx of [-1, 1]) {
+      const cheek = CreateSphere(`${name}.feat.cheek.${sx}`, { diameter: 0.066, segments: 14 }, scene);
+      cheek.material = use(skinRelief);
+      cheek.position.set(sx * 0.052, 0.16, 0.095);
+      cheek.scaling.set(1, 0.72, 0.48);
+      cheek.parent = headPivot;
       cheek.rotation.y = -sx * 0.3;
-      box(
-        `${name}.feat.ear.${sx}`,
-        0.018,
-        0.048,
-        0.026,
-        use(skin),
-        scene,
-        headPivot,
-        sx * 0.104,
-        0.185,
-        -0.005,
-      );
+      const ear = CreateSphere(`${name}.feat.ear.${sx}`, { diameter: 0.062, segments: 14 }, scene);
+      ear.material = use(skin);
+      ear.position.set(sx * 0.108, 0.187, -0.005);
+      ear.scaling.set(0.42, 0.74, 0.52);
+      ear.parent = headPivot;
     }
   }
   if (!sil) {

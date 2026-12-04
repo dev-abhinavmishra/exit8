@@ -306,7 +306,7 @@ export function buildCommuter(
         if (departPhase === "walk") {
           walkT += dt;
           const dir = depart!.north ? -1 : 1;
-          const speed = 1.05 * depart!.speed;
+          const speed = 0.68 * depart!.speed;
           const p = g.position;
           // the give-way — a body planted in his lane ahead halts him
           // a stride short (the walker's courtesy, learned by habit);
@@ -341,12 +341,12 @@ export function buildCommuter(
             p.z += dir * speed * dt;
           }
           blockedNow = false;
-          const bob = Math.abs(Math.sin(walkT * 3.4)) * 0.028;
+          const bob = Math.abs(Math.sin(walkT * 2.8)) * 0.018;
           p.y = bob;
-          const swing = Math.sin(walkT * 3.4);
+          const swing = Math.sin(walkT * 2.8);
           // footfalls on the same π-phase clock as the walker's —
           // his stride reads at the corridor's ordinary cadence
-          const ph = Math.floor((walkT * 3.4) / Math.PI);
+          const ph = Math.floor((walkT * 2.8) / Math.PI);
           if (ph !== lastStepPh) {
             lastStepPh = ph;
             api.onStep?.(g.position);

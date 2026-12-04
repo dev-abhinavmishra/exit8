@@ -20,7 +20,9 @@ import type { WorldRegistry } from "../registry";
 const WALK_Z0 = 7;
 const WALK_Z1 = 48;
 const LANE_X = 0.55; // his lane — right-of-centre, drilled into you every loop
-const SPEED = 1.05;
+// The baseline patrol covers the 41 m corridor in about a minute, a
+// restrained station walk rather than a brisk crosswalk pace.
+const SPEED = 0.68;
 const PAUSE_S = 5;
 const HOME_Z = 16; // loop-rebaseline spot — always mid-corridor on loop 1
 

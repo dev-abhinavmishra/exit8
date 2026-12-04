@@ -34,6 +34,57 @@ function finish(t: DynamicTexture): DynamicTexture {
   return t;
 }
 
+/** A failed atlas must never leave Babylon sampling an uninitialised GPU
+ * texture (which appears as a solid black surface). Replace failed assets
+ * with a small, legible material-specific atlas and keep a console breadcrumb. */
+function loadAtlas(scene: Scene, name: string, url: string, fallbackColor: string): Texture {
+  const fallback = document.createElement("canvas");
+  fallback.width = 256;
+  fallback.height = 256;
+  const c = fallback.getContext("2d");
+  if (c) {
+    c.fillStyle = fallbackColor;
+    c.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        const x = col * 64;
+        const y = row * 64;
+        const light = (row * 7 + col * 11) % 9;
+        c.fillStyle = `rgba(255,255,255,${0.025 + light * 0.003})`;
+        c.fillRect(x + 2, y + 2, 60, 60);
+        c.fillStyle = "rgba(22,20,18,0.12)";
+        c.fillRect(x, y, 64, 2);
+        c.fillRect(x, y, 2, 64);
+        for (let i = 0; i < 30; i++) {
+          const px = x + ((i * 37 + row * 13 + col * 19) % 60) + 2;
+          const py = y + ((i * 23 + row * 7 + col * 29) % 60) + 2;
+          c.fillStyle = i % 2 ? "rgba(255,255,255,0.035)" : "rgba(18,16,14,0.035)";
+          c.fillRect(px, py, 1 + (i % 3), 1);
+        }
+      }
+    }
+  }
+  let recovering = false;
+  const t = new Texture(
+    url,
+    scene,
+    false,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+    undefined,
+    (message, exception) => {
+      if (recovering || !c) return;
+      recovering = true;
+      console.warn(`[texture] ${name} failed to load; using a local fallback`, message, exception);
+      t.updateURL(fallback.toDataURL("image/png"));
+    },
+  );
+  t.name = name;
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
+}
+
 /** Offline Blender render of the concourse architecture for reflections.
  * The six probe faces share one physically lit corridor scene, so steel and
  * glazing sample actual fixtures, mineral panels, and nearby wall surfaces
@@ -49,7 +100,41 @@ export function buildEnvironmentTexture(scene: Scene): CubeTexture {
   ];
   // Keep the mip chain so the PBR roughness level can broaden fixture
   // reflections on satin steel, honed stone, and smoked glass.
-  return CubeTexture.CreateFromImages(urls, scene, false);
+  const makeFallbackFaces = () =>
+    urls.map((_, i) => {
+      const face = document.createElement("canvas");
+      face.width = 64;
+      face.height = 64;
+      const c = face.getContext("2d");
+      if (c) {
+        const g = c.createLinearGradient(0, 0, 0, 64);
+        g.addColorStop(0, "#5b6268");
+        g.addColorStop(0.65, i === 2 ? "#8d8b80" : "#454b50");
+        g.addColorStop(1, "#252a2e");
+        c.fillStyle = g;
+        c.fillRect(0, 0, 64, 64);
+        c.fillStyle = "rgba(220,214,195,0.2)";
+        c.fillRect(8 + (i % 3) * 8, 19, 48, 3);
+      }
+      return face.toDataURL("image/png");
+    });
+  let recovering = false;
+  return new CubeTexture("", scene, {
+    files: urls,
+    noMipmap: false,
+    onError: (message, exception) => {
+      if (recovering) return;
+      recovering = true;
+      console.warn(
+        "[texture] station reflection probe failed to load; using a local fallback",
+        message,
+        exception,
+      );
+      const fallbackFiles = makeFallbackFaces();
+      scene.environmentTexture?.dispose();
+      scene.environmentTexture = new CubeTexture("", scene, { files: fallbackFiles, noMipmap: true });
+    },
+  });
 }
 
 export interface TextureSet {
@@ -103,11 +188,7 @@ function makeTerrazzo(
     atlas === "terrazzo-floor-atlas.webp"
       ? new URL("../../assets/terrazzo-floor-atlas.webp", import.meta.url).href
       : new URL("../../assets/terrazzo-atlas.webp", import.meta.url).href;
-  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = name;
-  t.wrapU = Texture.WRAP_ADDRESSMODE;
-  t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
+  return loadAtlas(scene, name, url, atlas === "terrazzo-floor-atlas.webp" ? "#80796e" : "#777267");
 }
 
 /** Lit troffer diffuser face — parabolic louver cells. Painted bright;
@@ -256,20 +337,12 @@ function makeTerrazzoBump(scene: Scene, rng: RngStream, moduleGrid = 1): Dynamic
 /** High-resolution generated glazed tile atlas for the station wall. */
 function makeWallPanel(scene: Scene): Texture {
   const url = new URL("../../assets/wall-panel-atlas-realism.webp", import.meta.url).href;
-  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = "tex.wallPanel";
-  t.wrapU = Texture.WRAP_ADDRESSMODE;
-  t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
+  return loadAtlas(scene, "tex.wallPanel", url, "#858b88");
 }
 
 function makeWallCourse(scene: Scene): Texture {
   const url = new URL("../../assets/wall-course-atlas-realism.webp", import.meta.url).href;
-  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = "tex.wallCourse";
-  t.wrapU = Texture.WRAP_ADDRESSMODE;
-  t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
+  return loadAtlas(scene, "tex.wallCourse", url, "#a39f96");
 }
 
 function makeWallCourseResponse(scene: Scene): DynamicTexture {
@@ -664,11 +737,7 @@ function makeCeilingTile(scene: Scene, rng: RngStream): Texture {
     }
   }
   const url = new URL("../../assets/ceiling-panel-atlas-weathered.webp", import.meta.url).href;
-  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = "tex.ceilingTile";
-  t.wrapU = Texture.WRAP_ADDRESSMODE;
-  t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
+  return loadAtlas(scene, "tex.ceilingTile", url, "#777976");
 }
 
 function makeSteel(scene: Scene, rng: RngStream): Texture {
@@ -676,11 +745,7 @@ function makeSteel(scene: Scene, rng: RngStream): Texture {
   // textures keep their established appearance after swapping the atlas.
   for (let i = 0; i < 872; i++) rng.draw();
   const url = new URL("../../assets/galvanized-steel-atlas.webp", import.meta.url).href;
-  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = "tex.steel";
-  t.wrapU = Texture.WRAP_ADDRESSMODE;
-  t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
+  return loadAtlas(scene, "tex.steel", url, "#72787c");
 }
 
 /** Security shutter: horizontal slats. */
