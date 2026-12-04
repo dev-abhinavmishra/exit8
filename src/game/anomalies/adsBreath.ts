@@ -2,7 +2,7 @@
  * ads.breath — the NORTH lightbox's lamp breathes. A slow swell, about
  * the period of a sleeper's chest, that never settles back to spec.
  */
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 

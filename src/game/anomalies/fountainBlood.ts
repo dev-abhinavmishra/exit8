@@ -34,9 +34,10 @@ export const fountainBlood: AnomalyDef = {
     blood.emissiveColor = new Color3(0.05, 0.004, 0.004);
     spawned.push(blood);
 
-    // the basin itself turns — the fixture's whole face reads wrong
-    const basin = fountain.getChildMeshes().find((m) => m.name === "prop.fountain.basin");
-    if (basin) {
+    // The hollow bowl shell and its recessed well turn together.
+    for (const basin of fountain
+      .getChildMeshes()
+      .filter((m) => m.name.startsWith("prop.fountain.basin") || m.name.startsWith("prop.fountain.well"))) {
       const m0 = basin.material;
       basin.material = blood;
       cleanups.push(() => {
@@ -62,7 +63,7 @@ export const fountainBlood: AnomalyDef = {
     const pool = CreateBox("anomaly.fountain.bpool", { width: 0.19, height: 0.006, depth: 0.27 }, scene);
     pool.material = blood;
     pool.parent = fountain;
-    pool.position = new Vector3(-0.14, 0.101, 0.02);
+    pool.position = new Vector3(-0.14, -0.041, 0.02);
     spawned.push(pool);
 
     const floorPool = CreateBox("anomaly.fountain.bfloor", { width: 1.1, height: 0.006, depth: 1.2 }, scene);

@@ -44,7 +44,7 @@ export const fountainRuns: AnomalyDef = {
     const pool = CreateBox("anomaly.fountain.pool", { width: 0.18, height: 0.006, depth: 0.26 }, scene);
     pool.material = world.materials.puddle;
     pool.parent = fountain;
-    pool.position = new Vector3(-0.14, 0.1, 0.02);
+    pool.position = new Vector3(-0.14, -0.041, 0.02);
     spawned.push(pool);
 
     const floorPool = CreateBox(

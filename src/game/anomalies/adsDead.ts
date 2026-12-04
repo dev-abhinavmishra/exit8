@@ -2,7 +2,7 @@
  * ads.dead — every lightbox is out. Three dark frames on the east wall
  * where the only warm thing in this stretch used to burn.
  */
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 
@@ -19,9 +19,7 @@ export const adsDead: AnomalyDef = {
   testSeed: "test.ads.dead",
   dangerous: false,
   activate(ctx): AnomalyInstance {
-    const mats = [0, 1, 2].map(
-      (i) => ctx.world.registry.mesh(`ads.face.${i}`).material as StandardMaterial,
-    );
+    const mats = [0, 1, 2].map((i) => ctx.world.registry.mesh(`ads.face.${i}`).material as StandardMaterial);
     const saved = mats.map((m) => m.emissiveColor.clone());
     mats.forEach((m) => (m.emissiveColor = new Color3(0.015, 0.015, 0.015)));
     return {

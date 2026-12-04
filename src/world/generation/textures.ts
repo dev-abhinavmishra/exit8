@@ -1,13 +1,13 @@
 /**
- * Procedural DynamicTextures — every texture in the slice is generated in
- * code from seeded RNG (no external files, no licensing surface). Seeded so
- * the same run seed reproduces identical surfaces.
+ * Procedural DynamicTextures and authored material atlases for the slice.
+ * Procedural variation is seeded so the same run seed reproduces the same
+ * harmless surface details.
  */
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Scene } from "@babylonjs/core/scene";
-import type { RngStream } from "../../game/state/rng";
+import { RngStream } from "../../game/state/rng";
 import type { SignSpec } from "../../data/signage";
 
 function tex(name: string, w: number, h: number, scene: Scene): DynamicTexture {
@@ -34,74 +34,46 @@ function finish(t: DynamicTexture): DynamicTexture {
   return t;
 }
 
-/** Procedural 6-face IBL for the corridor. PBR metals go black under
- * point lights alone — the scene needs an environment texture for
- * ambient reflection. The up-face carries bright troffer bars so the
- * polished floor smears the lamps into streaks; side faces are dim
- * warm wall tones; the south face is a little brighter (lit mouth).
- * 128px faces — the reflection is deliberately soft/blobby. */
+/** Offline Blender render of the concourse architecture for reflections.
+ * The six probe faces share one physically lit corridor scene, so steel and
+ * glazing sample actual fixtures, mineral panels, and nearby wall surfaces
+ * instead of unrelated painted gradients. */
 export function buildEnvironmentTexture(scene: Scene): CubeTexture {
-  const S = 128;
-  const face = (draw: (c: Ctx) => void): string => {
-    const cv = document.createElement("canvas");
-    cv.width = cv.height = S;
-    const c = cv.getContext("2d")!;
-    draw(c);
-    return cv.toDataURL("image/png");
-  };
-  const wall = (bright: number, warm = 1): string =>
-    face((c) => {
-      const g = c.createLinearGradient(0, 0, 0, S);
-      const tone = (v: number) => Math.round(v * bright);
-      g.addColorStop(0, `rgb(${tone(70)},${tone(66 * warm)},${tone(58)})`);
-      g.addColorStop(0.6, `rgb(${tone(34)},${tone(33 * warm)},${tone(30)})`);
-      g.addColorStop(1, `rgb(${tone(15)},${tone(15 * warm)},${tone(14)})`);
-      c.fillStyle = g;
-      c.fillRect(0, 0, S, S);
-    });
   const urls = [
-    wall(1.0), // px
-    wall(0.82), // nx — west wall sits dimmer between the cabinets
-    face((c) => {
-      // up: near-black deck + fluorescent bars running the corridor's
-      // length — this face is what floor speculars smear
-      c.fillStyle = "#17161a";
-      c.fillRect(0, 0, S, S);
-      c.fillStyle = "#e9dfc6";
-      for (const x of [0.2, 0.5, 0.8]) {
-        c.fillRect(S * x - S * 0.045, S * 0.06, S * 0.09, S * 0.88);
-      }
-    }),
-    face((c) => {
-      // down: the lit terrazzo bouncing light back up — a warm dim
-      // field with the amber guide-line suggestion, fading at the
-      // edges. This face is what ceilings and undersides sample.
-      const g = c.createRadialGradient(S / 2, S / 2, S * 0.06, S / 2, S / 2, S * 0.72);
-      g.addColorStop(0, "#403b31");
-      g.addColorStop(0.55, "#2b2823");
-      g.addColorStop(1, "#161514");
-      c.fillStyle = g;
-      c.fillRect(0, 0, S, S);
-      c.fillStyle = "rgba(140,110,52,0.5)";
-      c.fillRect(S * 0.56, S * 0.04, S * 0.05, S * 0.92);
-    }),
-    wall(1.3), // pz — the lit south mouth
-    wall(0.7), // nz — the dimmer north end
+    new URL("../../assets/station-probe-px.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-nx.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-py.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-ny.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-pz.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-nz.webp", import.meta.url).href,
   ];
-  return CubeTexture.CreateFromImages(urls, scene, true);
+  // Keep the mip chain so the PBR roughness level can broaden fixture
+  // reflections on satin steel, honed stone, and smoked glass.
+  return CubeTexture.CreateFromImages(urls, scene, false);
 }
 
 export interface TextureSet {
-  terrazzo: DynamicTexture;
-  wallPanel: DynamicTexture;
+  terrazzo: Texture;
+  terrazzoMain: Texture;
+  wallPanel: Texture;
+  wallCourse: Texture; // 4 × 4 atlas of varied individual ceramic wall tiles
+  wallCourseBump: DynamicTexture;
+  wallCourseResponse: DynamicTexture;
   wallPanelBump: DynamicTexture; // normal map for the grout relief
+  wallPanelResponse: DynamicTexture; // packed metallic / roughness response
+  terrazzoResponse: DynamicTexture;
+  terrazzoResponseMain: DynamicTexture;
+  steelResponse: DynamicTexture;
+  wallWear: DynamicTexture;
   terrazzoBump: DynamicTexture; // normal map for the brass-joint relief
+  terrazzoBumpMain: DynamicTexture;
   shutterBump: DynamicTexture; // normal map for the slat corrugation
   ceilingBump: DynamicTexture; // normal map for the tee-bar recess
-  ceilingTile: DynamicTexture;
-  steel: DynamicTexture;
+  ceilingTile: Texture;
+  steel: Texture;
   shutter: DynamicTexture;
   concrete: DynamicTexture;
+  concreteBump: DynamicTexture;
   darkGlassNote: DynamicTexture; // subtle smudge map for the gallery glass
   condensation: DynamicTexture; // alpha patch — footsteps.extra visual cue
   posters: DynamicTexture[];
@@ -116,42 +88,26 @@ export interface TextureSet {
   domePad: DynamicTexture; // truncated-dome warning pad at door thresholds
   blinds: DynamicTexture; // horizontal venetian slats, alpha-gapped
   puddle: DynamicTexture; // radial damp patch for floor drains
+  contactShadow: DynamicTexture; // soft ground contact beneath static fixtures
   trofferFace: DynamicTexture; // louver-cell diffuser face for lit troffers
   feed: DynamicTexture; // live CCTV feed pane — repainted every ~0.25s
 }
 
-/** Speckled terrazzo with brass divider strips. Tiles every 1.2 m. */
-function makeTerrazzo(scene: Scene, rng: RngStream): DynamicTexture {
-  const s = 1024;
-  const t = tex("tex.terrazzo", s, s, scene);
-  const c = ctx(t);
-  // lighter warm-grey field — the reference floor is pale polished
-  // tile, not asphalt; speckles keep the same speckle language lifted
-  c.fillStyle = "#a39c8f";
-  c.fillRect(0, 0, s, s);
-  for (let i = 0; i < 5200; i++) {
-    const x = rng.draw() * s;
-    const y = rng.draw() * s;
-    const r = rng.draw() * 4.4 + 0.8;
-    const v = rng.draw();
-    c.fillStyle =
-      v < 0.55
-        ? `rgba(${140 + rng.int(0, 60)},${135 + rng.int(0, 55)},${124 + rng.int(0, 50)},0.55)`
-        : v < 0.85
-          ? `rgba(${88 + rng.int(0, 40)},${85 + rng.int(0, 38)},${78 + rng.int(0, 34)},0.5)`
-          : `rgba(${185 + rng.int(0, 40)},${176 + rng.int(0, 40)},${160 + rng.int(0, 35)},0.5)`;
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.fill();
-  }
-  // brass divider strips on quarter grid
-  c.fillStyle = "#7d6f45";
-  c.fillRect(0, 0, s, 10);
-  c.fillRect(0, 0, 10, s);
-  c.fillStyle = "rgba(255,240,200,0.25)";
-  c.fillRect(10, 0, 4, s);
-  c.fillRect(0, 10, s, 4);
-  return finish(t);
+/** High-resolution terrazzo material atlas with continuous brass edge inlays. */
+function makeTerrazzo(
+  scene: Scene,
+  name: string,
+  atlas: "terrazzo-atlas.webp" | "terrazzo-floor-atlas.webp",
+): Texture {
+  const url =
+    atlas === "terrazzo-floor-atlas.webp"
+      ? new URL("../../assets/terrazzo-floor-atlas.webp", import.meta.url).href
+      : new URL("../../assets/terrazzo-atlas.webp", import.meta.url).href;
+  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+  t.name = name;
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
 }
 
 /** Lit troffer diffuser face — parabolic louver cells. Painted bright;
@@ -225,6 +181,37 @@ function normalsFromHeight(
   return finish(t);
 }
 
+function normalsFromHeightRect(
+  scene: Scene,
+  name: string,
+  height: Float32Array,
+  width: number,
+  heightSize: number,
+  strength: number,
+): DynamicTexture {
+  const t = tex(name, width, heightSize, scene);
+  const c = ctx(t);
+  const img = c.createImageData(width, heightSize);
+  for (let y = 0; y < heightSize; y++) {
+    for (let x = 0; x < width; x++) {
+      const xm = (x - 1 + width) % width;
+      const xp = (x + 1) % width;
+      const ym = (y - 1 + heightSize) % heightSize;
+      const yp = (y + 1) % heightSize;
+      const dx = (height[y * width + xp]! - height[y * width + xm]!) * strength;
+      const dy = (height[yp * width + x]! - height[ym * width + x]!) * strength;
+      const len = Math.hypot(dx, dy, 1);
+      const i = (y * width + x) * 4;
+      img.data[i] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      img.data[i + 1] = Math.round(((dy / len) * 0.5 + 0.5) * 255);
+      img.data[i + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
+      img.data[i + 3] = 255;
+    }
+  }
+  c.putImageData(img, 0, 0);
+  return finish(t);
+}
+
 function makeShutterBump(scene: Scene): DynamicTexture {
   const s = 512;
   const height = new Float32Array(s * s).fill(1);
@@ -239,12 +226,17 @@ function makeShutterBump(scene: Scene): DynamicTexture {
   return normalsFromHeight(scene, "tex.shutter.bump", height, s, 5.0);
 }
 
-/** Normal map matching makeTerrazzo's brass-strip edges so the divider
+/** Normal map matching the terrazzo atlas's brass-strip edges so the divider
  * channels read as recessed joints under the zone lights — subtler
  * than the wall bump since it's a walked surface. */
-function makeTerrazzoBump(scene: Scene): DynamicTexture {
+function makeTerrazzoBump(scene: Scene, rng: RngStream, moduleGrid = 1): DynamicTexture {
   const s = 1024;
-  const height = new Float32Array(s * s).fill(1);
+  const height = new Float32Array(s * s).fill(0.5);
+  // A honed stone face has fine aggregate relief between the brass joints.
+  // Keep it below the joint height step so the tile layout remains legible.
+  addValueNoise(height, s, rng, 7, 0.012);
+  addValueNoise(height, s, rng, 29, 0.004);
+  addValueNoise(height, s, rng, 97, 0.0015);
   const groove = (x0: number, y0: number, w: number, h: number) => {
     for (let y = Math.max(0, y0); y < Math.min(s, y0 + h); y++) {
       for (let x = Math.max(0, x0); x < Math.min(s, x0 + w); x++) {
@@ -252,49 +244,159 @@ function makeTerrazzoBump(scene: Scene): DynamicTexture {
       }
     }
   };
-  groove(0, 0, s, 14);
-  groove(0, 0, 14, s);
+  // The main-hall mesh selects cells of its atlas directly; the smaller
+  // vestibule material keeps the original repeat-boundary groove.
+  for (let edge = 0; edge <= s; edge += s / moduleGrid) {
+    groove(0, edge - 7, s, 14);
+    groove(edge - 7, 0, 14, s);
+  }
   return normalsFromHeight(scene, "tex.terrazzo.bump", height, s, 3.0);
 }
 
-/** Off-white wall panel: micro grain + vertical seams + baseboard scuff. */
-function makeWallPanel(scene: Scene, rng: RngStream): DynamicTexture {
-  const s = 512;
-  const t = tex("tex.wallPanel", s, s, scene);
+/** High-resolution generated glazed tile atlas for the station wall. */
+function makeWallPanel(scene: Scene): Texture {
+  const url = new URL("../../assets/wall-panel-atlas-realism.webp", import.meta.url).href;
+  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+  t.name = "tex.wallPanel";
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
+}
+
+function makeWallCourse(scene: Scene): Texture {
+  const url = new URL("../../assets/wall-course-atlas-realism.webp", import.meta.url).href;
+  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+  t.name = "tex.wallCourse";
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
+}
+
+function makeWallCourseResponse(scene: Scene): DynamicTexture {
+  const width = 1024;
+  const height = 512;
+  const t = tex("tex.wallCourse.response", width, height, scene);
   const c = ctx(t);
-  c.fillStyle = "#edeae2";
-  c.fillRect(0, 0, s, s);
-  for (let i = 0; i < 900; i++) {
-    const g = 228 + rng.int(0, 24);
-    c.fillStyle = `rgba(${g},${g - 2},${g - 8},${0.16 + rng.draw() * 0.2})`;
-    c.fillRect(rng.draw() * s, rng.draw() * s, 1 + rng.draw() * 2, 1 + rng.draw() * 6);
+  const image = c.createImageData(width, height);
+  const faceWidth = 256;
+  const faceHeight = 128;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const x0 = col * faceWidth;
+      const y0 = row * faceHeight;
+      const scope = `${row}.${col}`;
+      const broad = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        5,
+        3,
+        new RngStream("loop.dressing", "wall-course-roughness-broad", scope),
+      );
+      const glaze = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        19,
+        9,
+        new RngStream("loop.dressing", "wall-course-roughness-glaze", scope),
+      );
+      const grain = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        73,
+        37,
+        new RngStream("loop.dressing", "wall-course-roughness-grain", scope),
+      );
+      for (let y = 0; y < faceHeight; y++) {
+        for (let x = 0; x < faceWidth; x++) {
+          const edge = Math.min(x, faceWidth - 1 - x, y, faceHeight - 1 - y);
+          const shoulder = Math.max(0, Math.min(1, edge / 7));
+          const eased = shoulder * shoulder * (3 - 2 * shoulder);
+          // Smooth glaze has a restrained satin response; mineral haze and
+          // cleaning wear raise roughness in soft, irregular islands.
+          const surface =
+            69 +
+            broad[y * faceWidth + x]! * 34 +
+            glaze[y * faceWidth + x]! * 25 +
+            grain[y * faceWidth + x]! * 11;
+          const roughness = Math.round(157 + (surface - 157) * eased);
+          const pixel = ((y0 + y) * width + x0 + x) * 4;
+          image.data[pixel] = 255;
+          image.data[pixel + 1] = roughness;
+          image.data[pixel + 2] = 5;
+          image.data[pixel + 3] = 255;
+        }
+      }
+    }
   }
-  // subway-tile grout: horizontal courses + a vertical half-course so
-  // the panels read as glazed tile up close, not painted drywall
-  c.fillStyle = "rgba(140,137,128,0.55)";
-  for (let row = 1; row < 5; row++) {
-    c.fillRect(0, (s / 5) * row - 1, s, 2);
-  }
-  c.fillRect(s / 2 - 1, 0, 2, s);
-  // panel seam lines (1200mm module rendered on 1 panel = center seam)
-  c.fillStyle = "rgba(115,112,104,0.7)";
-  c.fillRect(0, 0, 4, s);
-  c.fillRect(s - 4, 0, 4, s);
-  // scuff band near the bottom
-  const grad = c.createLinearGradient(0, s * 0.82, 0, s);
-  grad.addColorStop(0, "rgba(90,88,80,0)");
-  grad.addColorStop(1, "rgba(80,78,70,0.28)");
-  c.fillStyle = grad;
-  c.fillRect(0, s * 0.82, s, s * 0.18);
+  c.putImageData(image, 0, 0);
+  t.gammaSpace = false;
   return finish(t);
 }
 
-/** Tangent-space normal map matching makeWallPanel's groove layout so
+function makeWallCourseBump(scene: Scene): DynamicTexture {
+  const width = 1024;
+  const heightSize = 512;
+  const height = new Float32Array(width * heightSize).fill(0.5);
+  const faceWidth = 256;
+  const faceHeight = 128;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const x0 = col * faceWidth;
+      const y0 = row * faceHeight;
+      const scope = `${row}.${col}`;
+      const clay = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        5,
+        3,
+        new RngStream("loop.dressing", "wall-course-relief-clay", scope),
+      );
+      const glaze = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        19,
+        9,
+        new RngStream("loop.dressing", "wall-course-relief-glaze", scope),
+      );
+      const stipple = makePeriodicNoise(
+        faceWidth,
+        faceHeight,
+        73,
+        37,
+        new RngStream("loop.dressing", "wall-course-relief-stipple", scope),
+      );
+      for (let y = 0; y < faceHeight; y++) {
+        for (let x = 0; x < faceWidth; x++) {
+          const edge = Math.min(x, faceWidth - 1 - x, y, faceHeight - 1 - y);
+          const shoulder = Math.max(0, Math.min(1, edge / 7));
+          const eased = shoulder * shoulder * (3 - 2 * shoulder);
+          const roughFace =
+            0.5 +
+            clay[y * faceWidth + x]! * 0.055 +
+            glaze[y * faceWidth + x]! * 0.025 +
+            stipple[y * faceWidth + x]! * 0.01;
+          height[(y0 + y) * width + x0 + x] = 0.35 + (roughFace - 0.35) * eased;
+        }
+      }
+    }
+  }
+  return normalsFromHeightRect(scene, "tex.wallCourse.bump", height, width, heightSize, 8);
+}
+
+/** Tangent-space normal map matching the generated tile atlas so
  * the grout courses and panel seams catch light as real relief rather
  * than printed lines. Height field → Sobel gradients → RGB normals. */
 function makeWallPanelBump(scene: Scene): DynamicTexture {
   const s = 512;
-  const height = new Float32Array(s * s).fill(1);
+  const height = new Float32Array(s * s).fill(0.5);
+  // Glazed ceramic is not perfectly planar. Fine mineral orange-peel and
+  // broad kiln waviness break up the otherwise mirror-flat tile faces. Use
+  // a private deterministic stream so these material details never reseat
+  // the corridor's seeded dressing or anomaly cues.
+  const surfaceRng = new RngStream("loop.dressing", "wall-panel-microrelief");
+  addValueNoise(height, s, surfaceRng, 8, 0.005);
+  addValueNoise(height, s, surfaceRng, 16, 0.012);
+  addValueNoise(height, s, surfaceRng, 64, 0.0025);
   const groove = (x0: number, y0: number, w: number, h: number) => {
     for (let y = Math.max(0, y0); y < Math.min(s, y0 + h); y++) {
       for (let x = Math.max(0, x0); x < Math.min(s, x0 + w); x++) {
@@ -302,60 +404,283 @@ function makeWallPanelBump(scene: Scene): DynamicTexture {
       }
     }
   };
-  for (let row = 1; row < 5; row++) groove(0, Math.round((s / 5) * row) - 2, s, 4);
+  for (let row = 1; row < 4; row++) groove(0, Math.round((s / 4) * row) - 2, s, 4);
   groove(Math.round(s / 2) - 2, 0, 4, s);
   groove(0, 0, 5, s);
   groove(s - 5, 0, 5, s);
-  return normalsFromHeight(scene, "tex.wallPanel.bump", height, s, 4.5);
+  return normalsFromHeight(scene, "tex.wallPanel.bump", height, s, 5.2);
+}
+
+/** Packed PBR response: red = occlusion, green = roughness, blue = metal. */
+function makeWallPanelResponse(scene: Scene): DynamicTexture {
+  const s = 512;
+  const t = tex("tex.wallPanel.response", s, s, scene);
+  const c = ctx(t);
+  c.fillStyle = "rgb(255,82,5)";
+  c.fillRect(0, 0, s, s);
+  // Same 2 × 4 atlas as the ceramic albedo. Each old glaze face gets its own
+  // satin response while rubbed scratches, chips and mineral haze break the
+  // reflections locally; grout stays rough and non-metallic at the recess.
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 2; col++) {
+      const x = col * 256;
+      const y = row * 128;
+      const rough = 60 + ((row * 17 + col * 23) % 27);
+      c.fillStyle = `rgb(255,${rough},5)`;
+      c.fillRect(x + 5, y + 5, 246, 118);
+      for (let i = 0; i < 24; i++) {
+        const sx = x + 14 + ((i * 73 + row * 29 + col * 41) % 224);
+        const sy = y + 12 + ((i * 47 + row * 31 + col * 17) % 104);
+        const worn = 116 + ((i * 19 + row * 13 + col * 7) % 62);
+        c.fillStyle = `rgb(255,${worn},5)`;
+        c.fillRect(sx, sy, 3 + ((i * 7) % 19), 1 + (i % 3));
+      }
+    }
+  }
+  c.fillStyle = "rgb(255,220,5)";
+  c.fillRect(0, 0, 4, s);
+  c.fillRect(256, 0, 4, s);
+  c.fillRect(s - 4, 0, 4, s);
+  for (let y = 0; y <= s; y += 128) c.fillRect(0, Math.min(y, s - 2), s, 4);
+  t.gammaSpace = false;
+  return finish(t);
+}
+
+function makeTerrazzoResponse(scene: Scene, variant: "hall" | "trim", moduleGrid = 1): DynamicTexture {
+  const s = 512;
+  const t = tex("tex.terrazzo.response", s, s, scene);
+  const c = ctx(t);
+  const responseRng = new RngStream("loop.dressing", `terrazzo-response-${variant}`);
+  const roughness = new Float32Array(s * s).fill(0.5);
+  // Broad honed patches, light foot scuffs, and fine aggregate all affect
+  // the floor's reflected fixture pools. Separate deterministic streams
+  // keep hall and vestibule response distinct without changing run dressing.
+  addValueNoise(roughness, s, responseRng, 4, 0.2);
+  addValueNoise(roughness, s, responseRng, 17, 0.1);
+  addValueNoise(roughness, s, responseRng, 73, 0.04);
+  const image = c.createImageData(s, s);
+  for (let i = 0; i < roughness.length; i++) {
+    const value = Math.max(0, Math.min(255, Math.round(82 + roughness[i]! * 20)));
+    const p = i * 4;
+    image.data[p] = 255;
+    image.data[p + 1] = value;
+    image.data[p + 2] = 13;
+    image.data[p + 3] = 255;
+  }
+  c.putImageData(image, 0, 0);
+  // Narrow, travel-aligned polish streaks break the broad reflected bands
+  // into worn stone without making the entire walking surface look wet.
+  for (let i = 0; i < 110; i++) {
+    const x = responseRng.draw() * s;
+    const y = responseRng.draw() * s;
+    c.fillStyle = `rgb(255,${58 + responseRng.int(0, 22)},13)`;
+    c.beginPath();
+    c.ellipse(
+      x,
+      y,
+      0.7 + responseRng.draw() * 1.7,
+      5 + responseRng.draw() * 20,
+      (responseRng.draw() - 0.5) * 0.12,
+      0,
+      Math.PI * 2,
+    );
+    c.fill();
+  }
+  // Aggregate scatters reflections at a finer scale than the honed cement.
+  for (let i = 0; i < 1900; i++) {
+    const x = ((i * 73 + i * i * 19) % s) + 0.5;
+    const y = ((i * 151 + i * i * 7) % s) + 0.5;
+    const r = 72 + ((i * 37) % 42);
+    c.fillStyle = `rgb(255,${r},13)`;
+    c.beginPath();
+    c.ellipse(x, y, 0.6 + (i % 4) * 0.35, 0.6 + (i % 3) * 0.3, (i % 7) * 0.3, 0, Math.PI * 2);
+    c.fill();
+  }
+  // Brass dividers at each material module edge have a smoother response
+  // than the worn stone fields inside it.
+  c.fillStyle = "rgb(255,58,210)";
+  for (let edge = 0; edge <= s; edge += s / moduleGrid) {
+    c.fillRect(0, edge - 5, s, 10);
+    c.fillRect(edge - 5, 0, 10, s);
+  }
+  t.gammaSpace = false;
+  return finish(t);
+}
+
+function makeSteelResponse(scene: Scene): DynamicTexture {
+  const s = 512;
+  const t = tex("tex.steel.response", s, s, scene);
+  const c = ctx(t);
+  c.fillStyle = "rgb(255,84,255)";
+  c.fillRect(0, 0, s, s);
+  // Fine horizontal brushing breaks broad metal highlights into a satin
+  // roll-off, with occasional lower-roughness polish marks.
+  for (let y = 0; y < s; y++) {
+    const rough = 68 + Math.round(9 * Math.sin(y * 0.13) + 5 * Math.sin(y * 0.71));
+    c.fillStyle = `rgb(255,${rough},255)`;
+    c.fillRect(0, y, s, 1);
+  }
+  for (let i = 0; i < 72; i++) {
+    const y = (i * 193 + i * i * 17) % s;
+    const x = (i * 79 + i * i * 13) % s;
+    c.fillStyle = `rgb(255,${52 + (i % 19)},255)`;
+    c.fillRect(x, y, 12 + (i % 47), 1);
+  }
+  t.gammaSpace = false;
+  return finish(t);
+}
+
+/** Alpha decal for mineral deposits below vents and wall joints. */
+function makeWallWear(scene: Scene, rng: RngStream): DynamicTexture {
+  const w = 256;
+  const h = 512;
+  const t = tex("tex.wallWear", w, h, scene);
+  t.hasAlpha = true;
+  const c = ctx(t);
+  c.clearRect(0, 0, w, h);
+
+  // Fine airborne dust accumulates near the bottom edge, with no hard
+  // rectangular silhouette around the decal.
+  const base = c.createLinearGradient(0, h * 0.42, 0, h);
+  base.addColorStop(0, "rgba(93,78,59,0)");
+  base.addColorStop(0.55, "rgba(93,78,59,0.12)");
+  base.addColorStop(1, "rgba(93,78,59,0.46)");
+  c.fillStyle = base;
+  c.fillRect(0, 0, w, h);
+
+  // Water leaves narrow, discontinuous trails from a few isolated points.
+  // Vary the start, length, bend, and opacity so nearby stains do not tile.
+  for (let i = 0; i < 26; i++) {
+    const x = 8 + rng.draw() * (w - 16);
+    const y0 = rng.draw() * 90;
+    const length = 100 + rng.draw() * 250;
+    const xBend = (rng.draw() - 0.5) * 14;
+    const width = 0.8 + rng.draw() * 2.6;
+    const alpha = 0.14 + rng.draw() * 0.18;
+    const trail = c.createLinearGradient(x, y0, x + xBend, y0 + length);
+    trail.addColorStop(0, `rgba(71,66,58,${alpha * 0.18})`);
+    trail.addColorStop(0.22, `rgba(71,66,58,${alpha})`);
+    trail.addColorStop(0.88, `rgba(71,66,58,${alpha * 0.52})`);
+    trail.addColorStop(1, "rgba(71,66,58,0)");
+    c.strokeStyle = trail;
+    c.lineWidth = width;
+    c.beginPath();
+    c.moveTo(x, y0);
+    c.bezierCurveTo(x - xBend, y0 + length * 0.34, x + xBend, y0 + length * 0.72, x + xBend, y0 + length);
+    c.stroke();
+  }
+
+  for (let i = 0; i < 360; i++) {
+    const x = rng.draw() * w;
+    const y = h * (0.48 + rng.draw() * 0.52);
+    const radius = 0.4 + rng.draw() * 1.6;
+    const alpha = 0.07 + rng.draw() * 0.14;
+    c.fillStyle = `rgba(76,68,56,${alpha})`;
+    c.beginPath();
+    c.ellipse(x, y, radius, radius * (0.65 + rng.draw() * 0.8), rng.draw() * Math.PI, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Low horizontal abrasion near skirting height from shoes, cleaning
+  // equipment, and bags brushing the wall. Keep these weaker than the
+  // mineral trails so they read as accumulated contact rather than paint.
+  for (let i = 0; i < 34; i++) {
+    const x = (i * 71 + i * i * 13) % w;
+    const y = h * (0.7 + ((i * 29) % 27) / 100);
+    const alpha = 0.08 + (i % 5) * 0.018;
+    c.fillStyle = `rgba(74,66,54,${alpha})`;
+    c.fillRect(x, y, 6 + ((i * 17) % 30), 1 + (i % 2));
+  }
+
+  return finish(t);
 }
 
 function makeCeilingTileBump(scene: Scene): DynamicTexture {
   const s = 512;
   const height = new Float32Array(s * s).fill(1);
-  // recessed border matching makeCeilingTile's strokeRect tee-bar edge
-  for (let y = 0; y < s; y++) {
-    for (let x = 0; x < s; x++) {
-      if (x < 4 || x >= s - 4 || y < 4 || y >= s - 4) {
-        height[y * s + x] = 0.4;
+  const faceSize = 128;
+  // Each mineral-fiber panel gets its own porous, compressed surface rather
+  // than one repeating normal. Relief tapers into the recessed tee-grid
+  // border so no noise bleeds across the physical panel joint.
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const x0 = col * faceSize;
+      const y0 = row * faceSize;
+      const scope = `${row}.${col}`;
+      const fiber = makePeriodicNoise(
+        faceSize,
+        faceSize,
+        5,
+        5,
+        new RngStream("loop.dressing", "ceiling-fiber-broad", scope),
+      );
+      const grain = makePeriodicNoise(
+        faceSize,
+        faceSize,
+        21,
+        21,
+        new RngStream("loop.dressing", "ceiling-fiber-grain", scope),
+      );
+      const fleck = makePeriodicNoise(
+        faceSize,
+        faceSize,
+        57,
+        57,
+        new RngStream("loop.dressing", "ceiling-fiber-fleck", scope),
+      );
+      for (let y = 0; y < faceSize; y++) {
+        for (let x = 0; x < faceSize; x++) {
+          const edge = Math.min(x, faceSize - 1 - x, y, faceSize - 1 - y);
+          const shoulder = Math.max(0, Math.min(1, edge / 6));
+          const eased = shoulder * shoulder * (3 - 2 * shoulder);
+          const surface =
+            0.5 +
+            fiber[y * faceSize + x]! * 0.1 +
+            grain[y * faceSize + x]! * 0.045 +
+            fleck[y * faceSize + x]! * 0.015;
+          height[(y0 + y) * s + x0 + x] = 0.4 + (surface - 0.4) * eased;
+        }
       }
     }
   }
-  return normalsFromHeight(scene, "tex.ceilingTile.bump", height, s, 3.5);
+  return normalsFromHeight(scene, "tex.ceilingTile.bump", height, s, 5);
 }
 
-function makeCeilingTile(scene: Scene, rng: RngStream): DynamicTexture {
-  const s = 512;
-  const t = tex("tex.ceilingTile", s, s, scene);
-  const c = ctx(t);
-  c.fillStyle = "#e0ddd4";
-  c.fillRect(0, 0, s, s);
-  for (let i = 0; i < 1600; i++) {
-    const g = 200 + rng.int(0, 40);
-    c.fillStyle = `rgba(${g},${g},${g - 6},0.35)`;
-    c.fillRect(rng.draw() * s, rng.draw() * s, 1.5, 1.5);
+function makeCeilingTile(scene: Scene, rng: RngStream): Texture {
+  // Preserve the following dressing textures' seeded sequence after replacing
+  // the procedural panel faces with a photographic 4 × 4 mineral-fibre atlas.
+  for (let panel = 0; panel < 16; panel++) {
+    rng.int(0, 4);
+    for (let i = 0; i < 10; i++) {
+      for (let draw = 0; draw < 6; draw++) rng.draw();
+    }
+    for (let i = 0; i < 180; i++) {
+      rng.draw();
+      rng.draw();
+      rng.int(0, 50);
+      rng.draw();
+      rng.draw();
+      rng.draw();
+    }
   }
-  c.strokeStyle = "rgba(100,98,92,0.7)";
-  c.lineWidth = 6;
-  c.strokeRect(0, 0, s, s);
-  return finish(t);
+  const url = new URL("../../assets/ceiling-panel-atlas-weathered.webp", import.meta.url).href;
+  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+  t.name = "tex.ceilingTile";
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
 }
 
-function makeSteel(scene: Scene, rng: RngStream): DynamicTexture {
-  const s = 512;
-  const t = tex("tex.steel", s, s, scene);
-  const c = ctx(t);
-  c.fillStyle = "#aeb2b5";
-  c.fillRect(0, 0, s, s);
-  for (let y = 0; y < s; y++) {
-    const g = 168 + rng.int(0, 30);
-    c.fillStyle = `rgba(${g},${g + 3},${g + 6},0.5)`;
-    c.fillRect(0, y, s, 1);
-  }
-  for (let i = 0; i < 90; i++) {
-    c.fillStyle = `rgba(60,62,66,${0.05 + rng.draw() * 0.08})`;
-    c.fillRect(rng.draw() * s, rng.draw() * s, rng.draw() * 60, 2);
-  }
-  return finish(t);
+function makeSteel(scene: Scene, rng: RngStream): Texture {
+  // Preserve the old material's stream position so other seeded dressing
+  // textures keep their established appearance after swapping the atlas.
+  for (let i = 0; i < 872; i++) rng.draw();
+  const url = new URL("../../assets/galvanized-steel-atlas.webp", import.meta.url).href;
+  const t = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+  t.name = "tex.steel";
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  return t;
 }
 
 /** Security shutter: horizontal slats. */
@@ -391,41 +716,161 @@ function makeConcrete(scene: Scene, rng: RngStream): DynamicTexture {
   return finish(t);
 }
 
+/** Low-amplitude, tileable cast-concrete relief at three scales. */
+function addValueNoise(
+  height: Float32Array,
+  size: number,
+  rng: RngStream,
+  cells: number,
+  amplitude: number,
+): void {
+  const grid = Array.from({ length: cells * cells }, () => rng.draw() - 0.5);
+  const fade = (v: number) => v * v * (3 - 2 * v);
+  for (let y = 0; y < size; y++) {
+    const fy = (y / size) * cells;
+    const iy = Math.floor(fy);
+    const ty = fade(fy - iy);
+    for (let x = 0; x < size; x++) {
+      const fx = (x / size) * cells;
+      const ix = Math.floor(fx);
+      const tx = fade(fx - ix);
+      const a = grid[(iy % cells) * cells + (ix % cells)]!;
+      const b = grid[(iy % cells) * cells + ((ix + 1) % cells)]!;
+      const c = grid[((iy + 1) % cells) * cells + (ix % cells)]!;
+      const d = grid[((iy + 1) % cells) * cells + ((ix + 1) % cells)]!;
+      const top = a + (b - a) * tx;
+      const bottom = c + (d - c) * tx;
+      const index = y * size + x;
+      height[index] = height[index]! + (top + (bottom - top) * ty) * amplitude;
+    }
+  }
+}
+
+/** Seeded, periodic value noise for a single rectangular atlas tile. */
+function makePeriodicNoise(
+  width: number,
+  height: number,
+  cellsX: number,
+  cellsY: number,
+  rng: RngStream,
+): Float32Array {
+  const grid = Array.from({ length: cellsX * cellsY }, () => rng.draw() - 0.5);
+  const field = new Float32Array(width * height);
+  const fade = (v: number) => v * v * (3 - 2 * v);
+  for (let y = 0; y < height; y++) {
+    const gy = (y / height) * cellsY;
+    const y0 = Math.floor(gy);
+    const ty = fade(gy - y0);
+    for (let x = 0; x < width; x++) {
+      const gx = (x / width) * cellsX;
+      const x0 = Math.floor(gx);
+      const tx = fade(gx - x0);
+      const at = (cx: number, cy: number): number => grid[(cy % cellsY) * cellsX + (cx % cellsX)]!;
+      const a = at(x0, y0);
+      const b = at(x0 + 1, y0);
+      const c = at(x0, y0 + 1);
+      const d = at(x0 + 1, y0 + 1);
+      const top = a + (b - a) * tx;
+      const bottom = c + (d - c) * tx;
+      field[y * width + x] = top + (bottom - top) * ty;
+    }
+  }
+  return field;
+}
+
+function makeConcreteBump(scene: Scene, rng: RngStream): DynamicTexture {
+  const s = 512;
+  const height = new Float32Array(s * s).fill(0.5);
+  addValueNoise(height, s, rng, 5, 0.08);
+  addValueNoise(height, s, rng, 17, 0.035);
+  addValueNoise(height, s, rng, 53, 0.012);
+  return normalsFromHeight(scene, "tex.concrete.bump", height, s, 1.15);
+}
+
 function makeSmudge(scene: Scene, rng: RngStream): DynamicTexture {
   const s = 512;
   const t = tex("tex.smudge", s, s, scene);
+  t.hasAlpha = true;
   const c = ctx(t);
-  c.fillStyle = "#808080";
-  c.fillRect(0, 0, s, s);
-  for (let i = 0; i < 140; i++) {
+  c.clearRect(0, 0, s, s);
+  for (let i = 0; i < 92; i++) {
     const x = rng.draw() * s;
     const y = rng.draw() * s;
-    const r = 16 + rng.draw() * 80;
-    const grad = c.createRadialGradient(x, y, 0, x, y, r);
-    const v = 118 + rng.int(0, 24);
-    grad.addColorStop(0, `rgba(${v},${v},${v},0.5)`);
-    grad.addColorStop(1, "rgba(128,128,128,0)");
+    const rx = 8 + rng.draw() * 42;
+    const ry = 1.5 + rng.draw() * 5.5;
+    const angle = rng.range(-0.65, 0.65);
+    const grad = c.createRadialGradient(x, y, 0, x, y, rx);
+    grad.addColorStop(0, "rgba(214,218,215,0.095)");
+    grad.addColorStop(0.48, "rgba(194,201,198,0.055)");
+    grad.addColorStop(1, "rgba(180,188,185,0)");
     c.fillStyle = grad;
     c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
+    c.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
     c.fill();
   }
   return finish(t);
 }
 
-/** Soft radial fog patch — the breath-on-glass cue for footsteps.extra. */
+/** Condensation bloom with beads and short runs — the breath-on-glass cue. */
 function makeCondensation(scene: Scene): DynamicTexture {
   const s = 256;
   const t = tex("tex.condensation", s, s, scene);
   t.hasAlpha = true;
   const c = ctx(t);
   c.clearRect(0, 0, s, s);
-  const grad = c.createRadialGradient(s / 2, s / 2, 8, s / 2, s / 2, s / 2);
-  grad.addColorStop(0, "rgba(210,220,225,0.55)");
-  grad.addColorStop(0.7, "rgba(205,215,220,0.22)");
+  const grad = c.createRadialGradient(128, 124, 12, 128, 124, 122);
+  grad.addColorStop(0, "rgba(215,224,228,0.42)");
+  grad.addColorStop(0.58, "rgba(205,216,222,0.24)");
   grad.addColorStop(1, "rgba(200,210,215,0)");
   c.fillStyle = grad;
   c.fillRect(0, 0, s, s);
+
+  // A fixed local stream keeps the authored glass pattern stable across
+  // seeds and makes the screenshot cue reproducible. Rejection sampling
+  // concentrates beads in a loose handprint-sized patch without a hard edge.
+  let state = 0x6d2b79f5;
+  const random = (): number => {
+    state = Math.imul(state ^ (state >>> 15), state | 1);
+    state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+    return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+  };
+  let beads = 0;
+  let attempts = 0;
+  while (beads < 190 && attempts++ < 1200) {
+    const x = 128 + (random() + random() - 1) * 102;
+    const y = 124 + (random() + random() - 1) * 104;
+    const dx = (x - 128) / 112;
+    const dy = (y - 124) / 116;
+    const radial = dx * dx + dy * dy;
+    if (radial > 0.9 || random() > 0.82 - radial * 0.18) continue;
+
+    const radius = 0.55 + random() * 1.35;
+    const alpha = 0.12 + random() * 0.18;
+    const bead = c.createRadialGradient(x - radius * 0.3, y - radius * 0.35, radius * 0.12, x, y, radius);
+    bead.addColorStop(0, `rgba(246,249,250,${alpha.toFixed(3)})`);
+    bead.addColorStop(0.55, `rgba(218,229,233,${(alpha * 0.72).toFixed(3)})`);
+    bead.addColorStop(1, "rgba(190,205,211,0)");
+    c.fillStyle = bead;
+    c.beginPath();
+    c.arc(x, y, radius, 0, Math.PI * 2);
+    c.fill();
+    beads++;
+  }
+
+  // Only the larger coalesced beads leave short trails. The slight lean and
+  // varied lengths keep the runs from forming a repeated brush pattern.
+  for (let i = 0; i < 11; i++) {
+    const x = 52 + random() * 152;
+    const y = 48 + random() * 144;
+    const length = 3 + random() * 9;
+    c.strokeStyle = `rgba(226,235,238,${(0.13 + random() * 0.12).toFixed(3)})`;
+    c.lineWidth = 0.55 + random() * 0.5;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(x, y);
+    c.quadraticCurveTo(x + 0.25, y + length * 0.55, x + 0.7, y + length);
+    c.stroke();
+  }
   return finish(t);
 }
 
@@ -620,12 +1065,7 @@ export const AD_DEFS: PosterDef[] = [
 
 /** Redraw an ad face in place — build and ads.* anomalies. `face`
  * replaces the art with a lit portrait; `gaze` slides its eyes −1..1. */
-export function drawAd(
-  t: DynamicTexture,
-  d: PosterDef,
-  face = false,
-  gaze = 0,
-): void {
+export function drawAd(t: DynamicTexture, d: PosterDef, face = false, gaze = 0): void {
   const w = 256;
   const h = 384;
   const c = ctx(t);
@@ -638,7 +1078,8 @@ export function drawAd(
   c.strokeRect(8, 8, w - 16, h - 16);
   if (face) {
     // lit portrait that is not in the ad: head too large, lit too evenly
-    const cx = w / 2, cy = h * 0.44;
+    const cx = w / 2,
+      cy = h * 0.44;
     c.fillStyle = "#cfc4b4";
     c.beginPath();
     c.ellipse(cx, cy, 62, 84, 0, 0, Math.PI * 2);
@@ -1012,21 +1453,32 @@ export function buildTextureSet(scene: Scene, rng: RngStream, signs: SignSpec[])
   const signMap = new Map<string, DynamicTexture>();
   for (const s of signs) signMap.set(s.id, makeSignTexture(s, scene));
   return {
-    terrazzo: makeTerrazzo(scene, rng),
-    wallPanel: makeWallPanel(scene, rng),
+    terrazzo: makeTerrazzo(scene, "tex.terrazzo", "terrazzo-atlas.webp"),
+    terrazzoMain: makeTerrazzo(scene, "tex.terrazzo.main", "terrazzo-floor-atlas.webp"),
+    wallPanel: makeWallPanel(scene),
+    wallCourse: makeWallCourse(scene),
+    wallCourseBump: makeWallCourseBump(scene),
+    wallCourseResponse: makeWallCourseResponse(scene),
     wallPanelBump: makeWallPanelBump(scene),
-    terrazzoBump: makeTerrazzoBump(scene),
+    wallPanelResponse: makeWallPanelResponse(scene),
+    terrazzoResponse: makeTerrazzoResponse(scene, "trim"),
+    terrazzoResponseMain: makeTerrazzoResponse(scene, "hall", 4),
+    steelResponse: makeSteelResponse(scene),
+    wallWear: makeWallWear(scene, rng),
+    terrazzoBump: makeTerrazzoBump(scene, rng),
+    terrazzoBumpMain: makeTerrazzoBump(scene, rng, 4),
     shutterBump: makeShutterBump(scene),
     ceilingBump: makeCeilingTileBump(scene),
     ceilingTile: makeCeilingTile(scene, rng),
     steel: makeSteel(scene, rng),
     shutter: makeShutter(scene, rng),
     concrete: makeConcrete(scene, rng),
+    concreteBump: makeConcreteBump(scene, rng),
     darkGlassNote: makeSmudge(scene, rng),
     condensation: makeCondensation(scene),
     posters: makePosters(scene),
     ads: makeAds(scene),
-  feed: makeFeed(scene),
+    feed: makeFeed(scene),
     clockFace: makeClockFace(scene),
     signs: signMap,
     terminal: makeTerminal(scene),
@@ -1036,24 +1488,44 @@ export function buildTextureSet(scene: Scene, rng: RngStream, signs: SignSpec[])
     domePad: makeDomePad(scene),
     blinds: makeBlinds(scene),
     puddle: makePuddle(scene),
+    contactShadow: makeContactShadow(scene),
     trofferFace: makeTrofferFace(scene),
   };
 }
 
-/** Tactile guide strip tile: dim amber channel with three raised bars
- * running along the walk direction. Tiles seamlessly in v. */
+/** Matte, lightly tracked high-visibility surface for the modular tactile
+ * tiles. The four raised directional ribs are physical geometry in fixtures. */
 function makeGuideStrip(scene: Scene): DynamicTexture {
   const t = tex("tex.guideStrip", 256, 256, scene);
   const c = ctx(t);
+  const wear = new RngStream("loop.dressing", "tactile-tile-wear");
   c.scale(2, 2);
-  c.fillStyle = "#6b5d33";
+  const base = c.createLinearGradient(0, 0, 128, 128);
+  base.addColorStop(0, "#d5c16a");
+  base.addColorStop(0.5, "#ceb95e");
+  base.addColorStop(1, "#c9b35b");
+  c.fillStyle = base;
   c.fillRect(0, 0, 128, 128);
-  for (const u of [0.2, 0.5, 0.8]) {
-    const x = Math.round(u * 128);
-    c.fillStyle = "#9a8548";
-    c.fillRect(x - 5, 6, 10, 116);
-    c.fillStyle = "#4a4024";
-    c.fillRect(x + 5, 6, 2, 116); // righthand shadow edge
+  // Fine pigment and shoe transfer break the factory-perfect color without
+  // reducing the yellow contrast needed to spot missing or altered sections.
+  for (let i = 0; i < 2200; i++) {
+    const x = wear.range(0, 128);
+    const y = wear.range(0, 128);
+    const dark = wear.range(36, 70);
+    c.fillStyle = `rgba(${dark + 8},${dark + 5},${dark},${wear.range(0.018, 0.075)})`;
+    const size = wear.range(0.2, 0.8);
+    c.fillRect(x, y, size, size);
+  }
+  for (let i = 0; i < 20; i++) {
+    const x = wear.range(4, 124);
+    const y = wear.range(4, 124);
+    c.strokeStyle = `rgba(61,55,38,${wear.range(0.025, 0.07)})`;
+    c.lineWidth = wear.range(0.25, 0.8);
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + wear.range(-2, 2), y + wear.range(2, 15));
+    c.stroke();
   }
   t.update();
   return finish(t);
@@ -1124,6 +1596,24 @@ function makePuddle(scene: Scene): DynamicTexture {
   return finish(t);
 }
 
+/** Soft elliptical occlusion for fixed props where real-time shadows are
+ * unavailable on the long corridor lights. The feathered edge avoids the
+ * hard sticker outline of a simple dark plane. */
+function makeContactShadow(scene: Scene): DynamicTexture {
+  const s = 128;
+  const t = tex("tex.contactShadow", s, s, scene);
+  t.hasAlpha = true;
+  const c = ctx(t);
+  c.clearRect(0, 0, s, s);
+  const g = c.createRadialGradient(s / 2, s / 2, s * 0.08, s / 2, s / 2, s * 0.49);
+  g.addColorStop(0, "rgba(10,9,8,0.34)");
+  g.addColorStop(0.52, "rgba(10,9,8,0.19)");
+  g.addColorStop(1, "rgba(10,9,8,0)");
+  c.fillStyle = g;
+  c.fillRect(0, 0, s, s);
+  return finish(t);
+}
+
 /** Volumetric light shaft under a troffer: a pale trapezoid, brightest
  * at the fixture and fading out before the floor. Additive-blended. */
 function makeLightShaft(scene: Scene): DynamicTexture {
@@ -1133,8 +1623,10 @@ function makeLightShaft(scene: Scene): DynamicTexture {
   const c = ctx(t);
   c.clearRect(0, 0, w, h);
   const grad = c.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, "rgba(255,242,214,0.55)");
-  grad.addColorStop(0.4, "rgba(255,240,208,0.28)");
+  // A trace of suspended dust, not a visible sheet of glowing fog. The
+  // material is additively blended, so its source alpha must stay restrained.
+  grad.addColorStop(0, "rgba(255,242,214,0.022)");
+  grad.addColorStop(0.4, "rgba(255,240,208,0.009)");
   grad.addColorStop(1, "rgba(255,238,200,0)");
   c.fillStyle = grad;
   c.beginPath();
@@ -1296,43 +1788,37 @@ export function drawVendingFace(t: DynamicTexture, empty = false, brand = "CWA C
 /** Linear fade strip for fake-AO — opaque at `head`, transparent at the
  *  tail. Direction "up" puts the solid edge at v=0 (bottom of a wall). */
 export function drawFadeStrip(t: DynamicTexture, dir: "up" | "down"): DynamicTexture {
+  // `tex()` defaults to opaque for most surface maps; AO uses the stored
+  // alpha as the fade mask and must opt back into transparency.
+  t.hasAlpha = true;
   const c = ctx(t);
   c.clearRect(0, 0, 256, 64);
   const g = c.createLinearGradient(0, dir === "up" ? 64 : 0, 0, dir === "up" ? 0 : 64);
-  g.addColorStop(0, "rgba(255,255,255,0.55)");
+  // AO is a broad contact cue, never a painted black band. Keep the peak
+  // subtle so the tile color remains visible right down to the skirting.
+  g.addColorStop(0, "rgba(255,255,255,0.1)");
   g.addColorStop(1, "rgba(255,255,255,0)");
   c.fillStyle = g;
   c.fillRect(0, 0, 256, 64);
   return finish(t);
 }
 
-/** ARCHIVES fascia — dark institutional band with the word repeated per
- *  bay. Painted onto a 17.6 m strip on the records bank face. */
-export function makeFasciaBand(scene: Scene): DynamicTexture {
-  const t = tex("tex.fascia", 2048, 96, scene);
+/** Small enamel inventory plate for an individual archive cabinet run. */
+export function makeFasciaBand(scene: Scene, label: string): DynamicTexture {
+  const t = tex(`tex.cabinetLabel.${label.toLowerCase().replace(/[^a-z0-9]+/g, ".")}`, 1024, 128, scene);
   const c = ctx(t);
-  c.scale(2, 2); // logical 1024x48
-  c.fillStyle = "#26282b";
-  c.fillRect(0, 0, 1024, 48);
-  // top + bottom rules
-  c.fillStyle = "#3a3d42";
-  c.fillRect(0, 0, 1024, 2);
-  c.fillRect(0, 46, 1024, 2);
-  // one "ARCHIVES" per ~3 m bay: 6 labels across the strip
-  c.fillStyle = "#d8a045";
-  c.font = "bold 20px Arial, sans-serif";
+  c.fillStyle = "#b4b0a6";
+  c.fillRect(0, 0, 1024, 128);
+  c.strokeStyle = "#555a5a";
+  c.lineWidth = 4;
+  c.strokeRect(5, 5, 1014, 118);
+  c.fillStyle = "#293236";
   c.textAlign = "center";
-  c.textBaseline = "middle";
-  for (let i = 0; i < 6; i++) {
-    const cx = (i + 0.5) * (1024 / 6);
-    c.fillText("A R C H I V E S", cx, 24);
-    // bay separator tick
-    if (i > 0) {
-      c.fillStyle = "#3a3d42";
-      c.fillRect(i * (1024 / 6) - 1, 8, 2, 32);
-      c.fillStyle = "#d8a045";
-    }
-  }
+  c.textBaseline = "alphabetic";
+  c.font = "bold 50px Arial, sans-serif";
+  c.fillText(label, 512, 62);
+  c.font = "22px Arial, sans-serif";
+  c.fillText("RECORD STORAGE · CWA", 512, 98);
   t.update();
   return finish(t);
 }

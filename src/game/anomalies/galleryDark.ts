@@ -6,6 +6,8 @@
  * Reverse of gallery.lit.
  */
 import type { AnomalyDef, AnomalyInstance } from "./types";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 
 export const galleryDark: AnomalyDef = {
   id: "gallery.dark",
@@ -29,7 +31,15 @@ export const galleryDark: AnomalyDef = {
     // capture per-mesh materials — the monitor carries mats.terminal, so
     // a blanket trofferLit restore would kill its live text for good
     const restore = lamps.map((m) => m.material ?? null);
-    lamps.forEach((m) => (m.material = world.materials.trofferDim));
+    const deadMonitor = new StandardMaterial("mat.gallery.deadMonitor", ctx.scene);
+    deadMonitor.diffuseColor = new Color3(0.025, 0.03, 0.032);
+    deadMonitor.specularColor = new Color3(0.02, 0.02, 0.02);
+    deadMonitor.disableLighting = true;
+    const deadFixture = new StandardMaterial("mat.gallery.deadFixture", ctx.scene);
+    deadFixture.diffuseColor = new Color3(0.045, 0.043, 0.039);
+    deadFixture.specularColor = new Color3(0.01, 0.01, 0.01);
+    deadFixture.disableLighting = true;
+    lamps.forEach((m, i) => (m.material = i === 1 ? deadMonitor : deadFixture));
     // the room's own PointLight is scene-level — dim it or the dead
     // gallery keeps glowing
     const gz = world.zones.find((z) => z.name === "gallery");
@@ -40,6 +50,8 @@ export const galleryDark: AnomalyDef = {
       cleanup() {
         lamps.forEach((m, i) => (m.material = restore[i] ?? null));
         if (gz) gz.extraLights.forEach((l, i) => (l.intensity = extras[i] ?? l.intensity));
+        deadMonitor.dispose();
+        deadFixture.dispose();
       },
     };
   },

@@ -9,8 +9,10 @@ import type { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { RngStream } from "../../game/state/rng";
 import * as kit from "./kit";
 import type { MaterialSet } from "../materials/library";
@@ -54,11 +56,43 @@ export function buildScatter(
   coneMat.diffuseColor = new Color3(0.62, 0.2, 0.06);
   coneMat.specularColor = new Color3(0.08, 0.08, 0.08);
   const cartonMat = new StandardMaterial("mat.scatter.carton", scene);
-  cartonMat.diffuseColor = new Color3(0.32, 0.24, 0.15);
-  cartonMat.specularColor = new Color3(0.02, 0.02, 0.02);
+  cartonMat.diffuseColor = new Color3(0.47, 0.35, 0.23);
+  cartonMat.specularColor = new Color3(0.035, 0.03, 0.025);
+  const cartonTape = new StandardMaterial("mat.scatter.carton.tape", scene);
+  cartonTape.diffuseColor = new Color3(0.58, 0.44, 0.27);
+  cartonTape.specularColor = new Color3(0.07, 0.06, 0.04);
+  const cartonInk = new StandardMaterial("mat.scatter.carton.ink", scene);
+  cartonInk.diffuseColor = new Color3(0.18, 0.16, 0.13);
+  cartonInk.specularColor = Color3.Black();
+  const wetSignTexture = new DynamicTexture("tex.scatter.wetSign", { width: 256, height: 256 }, scene, true);
+  const wetSignContext = wetSignTexture.getContext() as unknown as CanvasRenderingContext2D;
+  wetSignContext.fillStyle = "#e2b82f";
+  wetSignContext.fillRect(0, 0, 256, 256);
+  wetSignContext.strokeStyle = "#28251d";
+  wetSignContext.lineWidth = 8;
+  wetSignContext.strokeRect(5, 5, 246, 246);
+  wetSignContext.fillStyle = "#25231d";
+  wetSignContext.beginPath();
+  wetSignContext.moveTo(128, 24);
+  wetSignContext.lineTo(177, 109);
+  wetSignContext.lineTo(79, 109);
+  wetSignContext.closePath();
+  wetSignContext.fill();
+  wetSignContext.fillStyle = "#e2b82f";
+  wetSignContext.font = "bold 62px Arial, sans-serif";
+  wetSignContext.textAlign = "center";
+  wetSignContext.textBaseline = "middle";
+  wetSignContext.fillText("!", 128, 73);
+  wetSignContext.fillStyle = "#25231d";
+  wetSignContext.font = "bold 27px Arial, sans-serif";
+  wetSignContext.fillText("CAUTION", 128, 153);
+  wetSignContext.font = "bold 24px Arial, sans-serif";
+  wetSignContext.fillText("WET FLOOR", 128, 202);
+  wetSignTexture.update();
   const wetMat = new StandardMaterial("mat.scatter.wet", scene);
-  wetMat.diffuseColor = new Color3(0.55, 0.42, 0.08);
-  wetMat.emissiveColor = new Color3(0.14, 0.1, 0.02);
+  wetMat.diffuseTexture = wetSignTexture;
+  wetMat.specularColor = new Color3(0.08, 0.075, 0.055);
+  wetMat.specularPower = 32;
 
   const variants: ScatterVariant[] = [];
 
@@ -147,6 +181,29 @@ export function buildScatter(
     b.position.y = 0.15;
     const lid = kit.box("dress.scatter.carton.lid", 0.4, 0.03, 0.32, cartonMat, scene, n);
     lid.position.y = 0.315;
+    // The closed flaps meet under a strip of aged kraft tape. Small labels
+    // on both short ends make the carton read as handled stock, not a plain
+    // primitive; the paired labels stay readable after the scatter yaw.
+    const topTape = kit.box("dress.scatter.carton.tape.top", 0.4, 0.006, 0.05, cartonTape, scene, n);
+    topTape.position.y = 0.333;
+    for (const sx of [-1, 1]) {
+      const endTape = kit.box(`dress.scatter.carton.tape.end.${sx}`, 0.006, 0.1, 0.05, cartonTape, scene, n);
+      endTape.position.set(sx * 0.193, 0.09, 0);
+      const label = kit.box(`dress.scatter.carton.label.${sx}`, 0.003, 0.085, 0.14, paper, scene, n);
+      label.position.set(sx * 0.192, 0.215, 0);
+      for (let i = 0; i < 5; i++) {
+        const bar = kit.box(
+          `dress.scatter.carton.barcode.${sx}.${i}`,
+          0.002,
+          0.028,
+          0.003 + (i % 2) * 0.002,
+          cartonInk,
+          scene,
+          n,
+        );
+        bar.position.set(sx * 0.1938, 0.205, -0.04 + i * 0.01);
+      }
+    }
     kit.collider("dress.scatter.carton.col", 0.42, 0.34, 0.34, new Vector3(0, 0.17, 0), scene, n);
     variants.push({
       node: n,
@@ -177,22 +234,40 @@ export function buildScatter(
   // rolled floor mat at a wall base
   {
     const n = node("matRoll");
+    const rollMat = new StandardMaterial("mat.scatter.matRoll", scene);
+    rollMat.diffuseColor = new Color3(0.055, 0.06, 0.055);
+    rollMat.specularColor = new Color3(0.035, 0.038, 0.033);
+    rollMat.specularPower = 24;
+    const tieMat = new StandardMaterial("mat.scatter.matRoll.tie", scene);
+    tieMat.diffuseColor = new Color3(0.13, 0.11, 0.08);
+    tieMat.specularColor = new Color3(0.035, 0.03, 0.02);
     const r = CreateCylinder(
       "dress.scatter.matRoll.body",
-      { height: 1.1, diameter: 0.22, tessellation: 10 },
+      { height: 1.0, diameter: 0.2, tessellation: 16 },
       scene,
     );
-    r.material = mats.concrete;
+    r.material = rollMat;
     r.parent = n;
-    r.rotation.z = Math.PI / 2;
-    r.rotation.y = 0.0;
+    r.rotation.x = Math.PI / 2;
     r.position.y = 0.11;
-    kit.collider("dress.scatter.matRoll.col", 1.1, 0.24, 0.24, new Vector3(0, 0.12, 0), scene, n);
+    for (const z of [-0.28, 0.28]) {
+      const tie = CreateTorus(
+        `dress.scatter.matRoll.tie.${z}`,
+        { diameter: 0.205, thickness: 0.012, tessellation: 16 },
+        scene,
+      );
+      tie.material = tieMat;
+      tie.parent = n;
+      tie.position.set(0, 0.11, z);
+    }
+    // Store the roll lengthwise along the wall so it doesn't jut across the
+    // walking line. Match the physics proxy to the new corridor-parallel axis.
+    kit.collider("dress.scatter.matRoll.col", 0.22, 0.24, 1.0, new Vector3(0, 0.12, 0), scene, n);
     variants.push({
       node: n,
       spots: [
-        { x: -1.4, z: 10 },
-        { x: 1.4, z: 42 },
+        { x: -1.84, z: 10 },
+        { x: 1.84, z: 42 },
       ],
     });
   }

@@ -10,6 +10,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { Scene } from "@babylonjs/core/scene";
@@ -18,8 +19,8 @@ import type { MaterialSet } from "../materials/library";
 import type { WorldRegistry } from "../registry";
 import * as kit from "./kit";
 
-/** wall inner face (wall boxes are 0.12 thick at |x|=1.8) */
-const WALL_X = 1.74;
+/** wall inner face (wall boxes are 0.12 thick at |x|=2.1) */
+const WALL_X = 2.04;
 
 export function buildFixtures(
   scene: Scene,
@@ -96,6 +97,9 @@ export function buildFixtures(
   // ---- service bin near the south end, right wall z≈51.5 ----
   const bin = kit.box("bin", 0.34, 0.6, 0.34, mats.rubber, scene, root);
   bin.position = new Vector3(WALL_X - 0.24, 0.3, 51.5);
+  const binContact = kit.plane("bin.contactShadow", 0.48, 0.46, mats.contactShadow, scene, bin);
+  binContact.rotation.x = -Math.PI / 2;
+  binContact.position.y = -0.293;
   registry.register("bin", bin);
   // rim lip + dark liner mouth + a steel band — children so bin.*
   // anomalies carry them
@@ -113,22 +117,100 @@ export function buildFixtures(
   //      dark stretch before the service junction ----
   const hoseCab = kit.box("dress.hose.cab", 0.12, 0.6, 0.5, mats.cabinetRed, scene, root);
   hoseCab.position = new Vector3(-WALL_X + 0.07, 1.35, 44.6);
+  const hoseFrontX = -WALL_X + 0.16;
+  const hoseGlass = new StandardMaterial("mat.hose.cabinet.glass", scene);
+  hoseGlass.diffuseColor = new Color3(0.1, 0.12, 0.13);
+  hoseGlass.specularColor = new Color3(0.36, 0.38, 0.39);
+  hoseGlass.specularPower = 64;
+  hoseGlass.alpha = 0.12;
+  hoseGlass.backFaceCulling = false;
+  const hoseWindow = kit.plane("dress.hose.window", 0.41, 0.49, hoseGlass, scene, root);
+  hoseWindow.position = new Vector3(hoseFrontX, 1.35, 44.6);
+  hoseWindow.rotation.y = -Math.PI / 2;
+  // A formed steel bezel gives the door a visible depth break. The four
+  // corner fasteners and latch locate the hinged panel against its shell.
+  const bezel = mats.steel;
+  for (const [tag, y, z, width, height, depth] of [
+    ["top", 1.635, 44.6, 0.024, 0.024, 0.46],
+    ["bottom", 1.065, 44.6, 0.024, 0.024, 0.46],
+    ["near", 1.35, 44.37, 0.024, 0.55, 0.024],
+    ["far", 1.35, 44.83, 0.024, 0.55, 0.024],
+  ] as const) {
+    const rail = kit.box(`dress.hose.bezel.${tag}`, width, height, depth, bezel, scene, root);
+    rail.position = new Vector3(hoseFrontX + 0.012, y, z);
+  }
+  const hoseMat = new StandardMaterial("mat.hose.cabinet.coil", scene);
+  hoseMat.diffuseColor = new Color3(0.12, 0.032, 0.026);
+  hoseMat.specularColor = new Color3(0.038, 0.03, 0.026);
+  hoseMat.specularPower = 14;
+  const hoseCenter = new Vector3(hoseFrontX - 0.025, 1.36, 44.6);
+  for (let turn = 0; turn < 5; turn++) {
+    const coil = CreateTorus(
+      `dress.hose.coil.${turn}`,
+      { diameter: 0.34 - turn * 0.035, thickness: 0.018, tessellation: 24 },
+      scene,
+    );
+    coil.material = hoseMat;
+    coil.parent = root;
+    // Babylon's torus is built around Y; roll it so the reel face looks
+    // down the corridor instead of presenting the hose edge-on.
+    coil.rotation.z = Math.PI / 2;
+    coil.position = new Vector3(hoseCenter.x, hoseCenter.y, hoseCenter.z);
+  }
   const hoseReel = CreateCylinder(
     "dress.hose.reel",
-    { height: 0.05, diameter: 0.34, tessellation: 20 },
+    { height: 0.035, diameter: 0.13, tessellation: 20 },
     scene,
   );
   hoseReel.material = mats.cabinetRed;
   hoseReel.parent = root;
-  hoseReel.position = new Vector3(-WALL_X + 0.14, 1.38, 44.6);
+  hoseReel.position = new Vector3(hoseFrontX - 0.02, 1.36, 44.6);
   hoseReel.rotation.z = Math.PI / 2;
-  const hoseHub = CreateCylinder("dress.hose.hub", { height: 0.06, diameter: 0.08, tessellation: 12 }, scene);
+  const hoseHub = CreateCylinder(
+    "dress.hose.hub",
+    { height: 0.045, diameter: 0.065, tessellation: 16 },
+    scene,
+  );
   hoseHub.material = mats.steel;
   hoseHub.parent = root;
-  hoseHub.position = new Vector3(-WALL_X + 0.155, 1.38, 44.6);
+  hoseHub.position = new Vector3(hoseFrontX - 0.018, 1.36, 44.6);
   hoseHub.rotation.z = Math.PI / 2;
+  for (const [y, z] of [
+    [1.59, 44.41],
+    [1.59, 44.79],
+    [1.11, 44.41],
+    [1.11, 44.79],
+  ] as const) {
+    const screw = CreateCylinder(
+      "dress.hose.fastener",
+      { height: 0.008, diameter: 0.018, tessellation: 12 },
+      scene,
+    );
+    screw.material = mats.steel;
+    screw.parent = root;
+    screw.rotation.z = Math.PI / 2;
+    screw.position = new Vector3(hoseFrontX + 0.028, y, z);
+  }
+  const hoseLatch = kit.box("dress.hose.latch", 0.035, 0.095, 0.024, mats.steel, scene, root);
+  hoseLatch.position = new Vector3(hoseFrontX + 0.033, 1.35, 44.78);
+  const hoseLabelTex = new DynamicTexture("tex.hoseCab.label", { width: 256, height: 80 }, scene, true);
+  const hoseLabelCtx = hoseLabelTex.getContext() as unknown as CanvasRenderingContext2D;
+  hoseLabelCtx.fillStyle = "#742a20";
+  hoseLabelCtx.fillRect(0, 0, 256, 80);
+  hoseLabelCtx.fillStyle = "#eee7d6";
+  hoseLabelCtx.font = "bold 30px sans-serif";
+  hoseLabelCtx.textAlign = "center";
+  hoseLabelCtx.fillText("FIRE HOSE", 128, 49);
+  hoseLabelTex.update();
+  const hoseLabelMat = new StandardMaterial("mat.hoseCab.label", scene);
+  hoseLabelMat.diffuseTexture = hoseLabelTex;
+  hoseLabelMat.emissiveTexture = hoseLabelTex;
+  hoseLabelMat.emissiveColor = new Color3(0.32, 0.3, 0.27);
+  const hoseLabel = kit.plane("dress.hose.label", 0.34, 0.105, hoseLabelMat, scene, root);
+  hoseLabel.position = new Vector3(hoseFrontX + 0.027, 1.73, 44.6);
+  hoseLabel.rotation.y = -Math.PI / 2;
   const hoseNoz = kit.box("dress.hose.nozzle", 0.04, 0.16, 0.04, mats.steel, scene, root);
-  hoseNoz.position = new Vector3(-WALL_X + 0.14, 1.14, 44.75);
+  hoseNoz.position = new Vector3(hoseFrontX + 0.025, 1.14, 44.72);
 
   // ---- janitorial bucket + mop, west wall z≈42.2 — yellow bucket
   //      against the wall, mop leaning. Registered node (not merged):
@@ -168,19 +250,36 @@ export function buildFixtures(
   radSet.parent = root;
   radSet.position = new Vector3(WALL_X - 0.12, 0, 10.5);
   registry.register("rad.unit", radSet);
-  const radBody = kit.box("rad.body", 0.1, 0.5, 1.8, mats.wallPanel, scene);
+  const radFinish = mats.servicePanel.clone("mat.rad.powdercoat");
+  radFinish.albedoColor = new Color3(0.62, 0.64, 0.62);
+  radFinish.metallic = 0.12;
+  radFinish.roughness = 0.72;
+  const radBody = kit.box("rad.body", 0.1, 0.5, 1.8, radFinish, scene);
   radBody.parent = radSet;
   radBody.position = new Vector3(0, 0.42, 0);
+  // Two wall cleats bridge the stand-off behind the convector. The heater
+  // has a real air gap to the tiled wall; these hidden arms and visible
+  // backplates keep it from reading as a panel floating in front of it.
+  kit.boxBatch(
+    "rad.mounts",
+    [-0.62, 0.62].flatMap((z) => [
+      { x: 0.085, y: 0.47, z, w: 0.07, h: 0.035, d: 0.075 },
+      { x: 0.11, y: 0.47, z, w: 0.02, h: 0.16, d: 0.09 },
+    ]),
+    mats.steel,
+    scene,
+    radSet,
+  );
   for (let i = 0; i < 11; i++) {
-    const fin = kit.box(`rad.fin.${i}`, 0.014, 0.4, 0.06, mats.wallPanel, scene);
+    const fin = kit.box(`rad.fin.${i}`, 0.014, 0.4, 0.06, radFinish, scene);
     fin.parent = radSet;
     fin.position = new Vector3(-0.062, 0.42, -0.75 + i * 0.15);
   }
-  const radTop = kit.box("rad.top", 0.12, 0.03, 1.82, mats.wallPanel, scene);
+  const radTop = kit.box("rad.top", 0.12, 0.03, 1.82, radFinish, scene);
   radTop.parent = radSet;
   radTop.position = new Vector3(0, 0.68, 0);
   for (const fz of [-0.7, 0.7]) {
-    const foot = kit.box(`rad.foot.${fz}`, 0.16, 0.1, 0.08, mats.wallPanel, scene);
+    const foot = kit.box(`rad.foot.${fz}`, 0.16, 0.1, 0.08, radFinish, scene);
     foot.parent = radSet;
     foot.position = new Vector3(0.01, 0.05, fz);
   }
@@ -200,6 +299,10 @@ export function buildFixtures(
   radPipe.material = mats.steel;
   radPipe.parent = radSet;
   radPipe.position = new Vector3(0, 0.12, 0.94);
+  const radReturn = CreateCylinder("rad.return", { height: 0.24, diameter: 0.03, tessellation: 8 }, scene);
+  radReturn.material = mats.steel;
+  radReturn.parent = radSet;
+  radReturn.position = new Vector3(0, 0.12, -0.94);
 
   // ---- staff lockers, west wall z≈48 — a run of four narrow lockers
   //      filling the dark stretch before the south airlock.
@@ -208,15 +311,42 @@ export function buildFixtures(
   lockers.parent = root;
   lockers.position = new Vector3(-WALL_X + 0.15, 0, 51.0); // south of the S-2 bay mouth — still a corridor landmark
   registry.register("lockers", lockers);
-  const lockerCar = kit.box("lockers.carcase", 0.28, 1.9, 1.84, mats.wallPanel, scene);
+  const lockerContact = kit.plane("lockers.contactShadow", 0.5, 1.96, mats.contactShadow, scene, lockers);
+  lockerContact.rotation.x = -Math.PI / 2;
+  lockerContact.position = new Vector3(-0.05, 0.007, 0);
+  const lockerFinish = mats.servicePanel.clone("mat.lockers.powdercoat");
+  lockerFinish.albedoColor = new Color3(0.42, 0.45, 0.43);
+  lockerFinish.metallic = 0.2;
+  lockerFinish.roughness = 0.64;
+  const lockerInterior = mats.rubber.clone("mat.lockers.interior");
+  lockerInterior.diffuseColor = new Color3(0.14, 0.16, 0.15);
+  lockerInterior.specularColor = Color3.Black();
+  const lockerCar = kit.box("lockers.carcase", 0.028, 1.76, 1.78, lockerInterior, scene);
   lockerCar.parent = lockers;
-  lockerCar.position = new Vector3(-0.05, 0.95, 0);
+  lockerCar.position = new Vector3(-0.165, 0.95, 0);
+  const lockerFrameParts: kit.BoxPart[] = [
+    { x: -0.05, y: 0.95, z: -0.905, w: 0.25, h: 1.82, d: 0.03 },
+    { x: -0.05, y: 0.95, z: 0.905, w: 0.25, h: 1.82, d: 0.03 },
+    { x: -0.05, y: 0.08, z: 0, w: 0.25, h: 0.04, d: 1.78 },
+    { x: -0.05, y: 1.82, z: 0, w: 0.25, h: 0.04, d: 1.78 },
+    ...[-0.45, 0, 0.45].map((z) => ({ x: -0.05, y: 0.95, z, w: 0.23, h: 1.72, d: 0.024 })),
+    ...[-0.675, -0.225, 0.225, 0.675].map((z) => ({
+      x: -0.055,
+      y: 1.66,
+      z,
+      w: 0.22,
+      h: 0.025,
+      d: 0.39,
+    })),
+  ];
+  kit.boxBatch("lockers.carcase.frame", lockerFrameParts, lockerFinish, scene, lockers);
   const lockerKick = kit.box("lockers.kick", 0.26, 0.08, 1.8, mats.rubber, scene);
   lockerKick.parent = lockers;
   lockerKick.position = new Vector3(-0.05, 0.04, 0);
-  const lockerTop = kit.box("lockers.top", 0.3, 0.04, 1.86, mats.wallPanel, scene);
+  const lockerTop = kit.box("lockers.top", 0.3, 0.04, 1.86, lockerFinish, scene);
   lockerTop.parent = lockers;
   lockerTop.position = new Vector3(-0.05, 1.92, 0);
+  const hingeParts: kit.BoxPart[] = [];
   for (let i = 0; i < 4; i++) {
     const dz = -0.675 + i * 0.45;
     // every door hangs on a registered hinge pivot — locker.ajar swings
@@ -225,16 +355,80 @@ export function buildFixtures(
     pivot.parent = lockers;
     pivot.position = new Vector3(0.09, 0.95, dz - 0.21);
     registry.register(`lockers.door${i}.pivot`, pivot);
-    const leaf = kit.box(`lockers.door.${i}`, 0.012, 1.7, 0.42, mats.wallPanel, scene);
-    leaf.parent = pivot;
-    leaf.position = new Vector3(0, 0, 0.21);
-    const vent = kit.box(`lockers.door.${i}.vent`, 0.008, 0.16, 0.3, mats.rubber, scene);
-    vent.parent = leaf;
-    vent.position = new Vector3(0.009, 0.55, 0);
-    const hnd = kit.box(`lockers.door.${i}.hnd`, 0.02, 0.1, 0.03, mats.steel, scene);
-    hnd.parent = leaf;
-    hnd.position = new Vector3(0.016, -0.1, 0.16);
+    // Folded sheet returns stand slightly proud of the door skin, creating
+    // the shallow pressed panel common to institutional steel lockers.
+    const doorFace = kit.boxBatch(
+      `lockers.door.${i}`,
+      [
+        { x: 0, y: 0, z: 0.21, w: 0.014, h: 1.7, d: 0.42 },
+        { x: 0.018, y: 0, z: 0.026, w: 0.008, h: 1.64, d: 0.012 },
+        { x: 0.018, y: 0, z: 0.394, w: 0.008, h: 1.64, d: 0.012 },
+        { x: 0.018, y: -0.816, z: 0.21, w: 0.008, h: 0.012, d: 0.356 },
+        { x: 0.018, y: 0.816, z: 0.21, w: 0.008, h: 0.012, d: 0.356 },
+      ],
+      lockerFinish,
+      scene,
+      pivot,
+    );
+    doorFace.isPickable = false;
+    const ventParts: kit.BoxPart[] = [];
+    for (let slot = 0; slot < 6; slot++) {
+      ventParts.push({
+        x: 0.009,
+        y: 0.53 + slot * 0.026,
+        z: 0.21,
+        w: 0.006,
+        h: 0.008,
+        d: 0.29,
+      });
+    }
+    kit.boxBatch(`lockers.door.${i}.vents`, ventParts, mats.rubber, scene, pivot);
+
+    const hardwareParts: kit.BoxPart[] = [
+      // stamped pull handle and a separate key cylinder on the latch stile
+      { x: 0.022, y: -0.09, z: 0.345, w: 0.028, h: 0.105, d: 0.025 },
+      { x: 0.022, y: -0.09, z: 0.285, w: 0.024, h: 0.024, d: 0.012 },
+      { x: 0.01, y: 0.71, z: 0.21, w: 0.008, h: 0.07, d: 0.13 },
+    ];
+    kit.boxBatch(`lockers.door.${i}.hardware`, hardwareParts, mats.steel, scene, pivot);
+
+    const numberTexture = new DynamicTexture(
+      `tex.lockers.number.${i + 1}`,
+      { width: 128, height: 64 },
+      scene,
+      true,
+    );
+    const numberContext = numberTexture.getContext() as unknown as CanvasRenderingContext2D;
+    numberContext.fillStyle = "#aeb4ad";
+    numberContext.fillRect(0, 0, 128, 64);
+    numberContext.fillStyle = "#26302e";
+    numberContext.font = "bold 42px Arial, sans-serif";
+    numberContext.textAlign = "center";
+    numberContext.textBaseline = "middle";
+    numberContext.fillText(String(i + 1).padStart(2, "0"), 64, 34);
+    numberTexture.update();
+    const numberMaterial = new StandardMaterial(`mat.lockers.number.${i + 1}`, scene);
+    numberMaterial.diffuseTexture = numberTexture;
+    numberMaterial.emissiveTexture = numberTexture;
+    numberMaterial.emissiveColor = new Color3(0.28, 0.28, 0.25);
+    numberMaterial.specularColor = Color3.Black();
+    const numberLabel = kit.plane(`lockers.door.${i}.number`, 0.11, 0.05, numberMaterial, scene, pivot);
+    numberLabel.position = new Vector3(0.015, 0.71, 0.21);
+    // The locker fronts face toward the corridor's negative-X camera side.
+    numberLabel.rotation.y = -Math.PI / 2;
+
+    for (const y of [0.58, 1.0, 1.42]) {
+      hingeParts.push({
+        x: 0.105,
+        y,
+        z: dz - 0.21,
+        w: 0.026,
+        h: 0.09,
+        d: 0.035,
+      });
+    }
   }
+  kit.boxBatch("lockers.hinges", hingeParts, mats.steel, scene, lockers);
 
   // ---- first aid cabinet, east wall z≈46 — white surface-mount box,
   //      green cross; fills the bare span between vending and the
@@ -298,7 +492,7 @@ export function buildFixtures(
   const elecDoor = kit.box("elec.panel.leaf", 0.012, 0.58, 0.4, elecPaint, scene);
   elecDoor.parent = doorPivot;
   elecDoor.position = new Vector3(0, 0, 0.2);
-  const elecWarn = kit.box("elec.panel.warn", 0.008, 0.1, 0.14, mats.guideStrip, scene);
+  const elecWarn = kit.box("elec.panel.warn", 0.008, 0.1, 0.14, mats.guideIndicator, scene);
   elecWarn.parent = elecDoor;
   elecWarn.position = new Vector3(0.006, 0.1, -0.05);
   const elecLamp = kit.box("elec.panel.lamp", 0.012, 0.02, 0.03, mats.trofferDim, scene);
@@ -313,8 +507,9 @@ export function buildFixtures(
   //      real retrofit. The bare field between the records bank and the
   //      hose reel reads as corridor infrastructure. Merged dressing ----
   const pipeMat = new StandardMaterial("mat.pipe.gray", scene);
-  pipeMat.diffuseColor = new Color3(0.3, 0.3, 0.29);
-  pipeMat.disableLighting = true; // painted conduit — flat gray reads in every zone
+  pipeMat.diffuseColor = new Color3(0.36, 0.365, 0.36);
+  pipeMat.specularColor = new Color3(0.18, 0.18, 0.17);
+  pipeMat.specularPower = 48;
   for (const [i, [z0, z1]] of [
     [0, [32.6, 37.7]],
     [1, [38.35, 44]],
@@ -323,8 +518,33 @@ export function buildFixtures(
       [0, 1.02],
       [1, 1.16],
     ] as const) {
-      const pipe = kit.box(`dress.wpipes.${i}.${j}`, 0.05, 0.045, z1 - z0, pipeMat, scene, root);
+      const pipe = CreateCylinder(
+        `dress.wpipes.${i}.${j}`,
+        { height: z1 - z0, diameter: 0.034, tessellation: 20 },
+        scene,
+      );
+      pipe.material = pipeMat;
+      pipe.parent = root;
+      pipe.rotation.x = Math.PI / 2;
       pipe.position = new Vector3(-WALL_X + 0.085, py, (z0 + z1) / 2);
+
+      // Compression couplings break the long run at stock joints instead
+      // of leaving a featureless solid bar behind the suspension straps.
+      for (const [joint, z] of [
+        [0, z0 + 0.07],
+        [1, (z0 + z1) / 2],
+        [2, z1 - 0.07],
+      ] as const) {
+        const coupling = CreateCylinder(
+          `dress.wpipes.${i}.${j}.coupling.${joint}`,
+          { height: 0.04, diameter: 0.044, tessellation: 20 },
+          scene,
+        );
+        coupling.material = pipeMat;
+        coupling.parent = root;
+        coupling.rotation.x = Math.PI / 2;
+        coupling.position = new Vector3(-WALL_X + 0.085, py, z);
+      }
     }
   }
   for (let z = 33.4; z <= 43.9; z += 2.6) {
@@ -333,7 +553,13 @@ export function buildFixtures(
     strap.position = new Vector3(-WALL_X + 0.05, 1.09, z);
   }
   // one isolation valve tapping the upper run
-  const vstem = kit.box("dress.wpipes.valve.stem", 0.05, 0.1, 0.05, pipeMat, scene, root);
+  const vstem = CreateCylinder(
+    "dress.wpipes.valve.stem",
+    { height: 0.1, diameter: 0.025, tessellation: 12 },
+    scene,
+  );
+  vstem.material = pipeMat;
+  vstem.parent = root;
   vstem.position = new Vector3(-WALL_X + 0.085, 1.21, 36.8);
   const vwheel = CreateCylinder(
     "dress.wpipes.valve.wheel",
@@ -447,7 +673,10 @@ function buildDressing(scene: Scene, root: TransformNode, mats: MaterialSet, reg
   const arrowMat = new StandardMaterial("mat.floorArrow", scene);
   arrowMat.diffuseTexture = arrowTex;
   arrowMat.opacityTexture = arrowTex;
-  arrowMat.disableLighting = true;
+  // Route paint is part of the floor finish, so its faded pigment follows
+  // the ceiling-light pools instead of staying uniformly screen-bright.
+  arrowMat.disableLighting = false;
+  arrowMat.specularColor = Color3.Black();
   arrowMat.backFaceCulling = false;
   for (const [x, z] of [
     [-0.35, 10],
@@ -494,7 +723,10 @@ function buildDressing(scene: Scene, root: TransformNode, mats: MaterialSet, reg
   const stencilMat = new StandardMaterial("mat.wallStencil", scene);
   stencilMat.diffuseTexture = stencilTex;
   stencilMat.opacityTexture = stencilTex;
-  stencilMat.disableLighting = true;
+  // The wall mark is cut paint; preserve its translucency without making it
+  // glow independently of the tiled surface beneath it.
+  stencilMat.disableLighting = false;
+  stencilMat.specularColor = Color3.Black();
   stencilMat.backFaceCulling = false;
   for (const [sx, sz] of [
     [-1, 10.7],
@@ -508,15 +740,31 @@ function buildDressing(scene: Scene, root: TransformNode, mats: MaterialSet, reg
     if (sx < 0) st.rotation.z = Math.PI;
   }
 
-  // ---- ceiling vent grilles: dark slatted panels between troffers ----
+  // ---- ceiling return grilles: dark plenum behind a perimeter frame and
+  //      narrow, evenly spaced linear blades ----
   for (const z of [8, 24, 44]) {
-    const vent = kit.box(`ceiling.vent.${z}`, 0.6, 0.04, 0.9, mats.rubber, scene, root);
+    const vent = kit.box(`ceiling.vent.${z}`, 0.6, 0.04, 0.9, mats.servicePanel, scene, root);
     vent.position = new Vector3(z === 24 ? -0.8 : 0.8, 2.97, z);
     registry.register(`ceiling.vent.${z}`, vent);
-    for (let i = 0; i < 4; i++) {
-      const slat = kit.box(`ceiling.vent.${z}.${i}`, 0.56, 0.05, 0.1, mats.steel, scene, root);
-      slat.position = new Vector3(vent.position.x, 2.96, z - 0.3 + i * 0.2);
+
+    const grilleParts: kit.BoxPart[] = [
+      { x: -0.287, y: -0.035, z: 0, w: 0.026, h: 0.012, d: 0.9 },
+      { x: 0.287, y: -0.035, z: 0, w: 0.026, h: 0.012, d: 0.9 },
+      { x: 0, y: -0.035, z: -0.437, w: 0.6, h: 0.012, d: 0.026 },
+      { x: 0, y: -0.035, z: 0.437, w: 0.6, h: 0.012, d: 0.026 },
+    ];
+    for (let i = 0; i < 13; i++) {
+      grilleParts.push({
+        x: 0,
+        y: -0.035,
+        z: (i - 6) * 0.06,
+        w: 0.55,
+        h: 0.012,
+        d: 0.024,
+      });
     }
+    kit.boxBatch(`dress.vent.grille.${z}`, grilleParts, mats.steel, scene, root).position =
+      vent.position.clone();
   }
 
   // ---- conduit risers: thin vertical runs pinned to wall faces ----
@@ -531,9 +779,9 @@ function buildDressing(scene: Scene, root: TransformNode, mats: MaterialSet, reg
   }
 }
 
-/** Tactile guide strip: the raised amber channel that runs the corridor
- * right of centre — the line every inspector memorizes. Built in 8
- * registered segments so anomalies can break its continuity. */
+/** Tactile route built from stock 300 mm directional tiles. Eight registered
+ * 6.6 m sections preserve the anomaly break points; each section contains 22
+ * real tile modules with four shallow raised ribs per module. */
 function buildGuideStrip(
   scene: Scene,
   root: TransformNode,
@@ -541,12 +789,53 @@ function buildGuideStrip(
   registry: WorldRegistry,
 ): void {
   const SEGMENTS = 8;
-  const Z0 = 3.0;
-  const Z1 = 54.2;
+  const TILE = 0.3;
+  const Z0 = 1.5;
+  const TILES_PER_SEGMENT = 22;
+  const Z1 = Z0 + TILE * TILES_PER_SEGMENT * SEGMENTS;
   const segLen = (Z1 - Z0) / SEGMENTS;
   for (let i = 0; i < SEGMENTS; i++) {
-    const s = kit.box(`guide.seg.${i}`, 0.34, 0.014, segLen - 0.04, mats.guideStrip, scene, root);
-    s.position = new Vector3(0.72, 0.008, Z0 + segLen * (i + 0.5));
+    const segmentStart = Z0 + segLen * i;
+    const segmentEnd = segmentStart + segLen;
+    const segmentCenter = (segmentStart + segmentEnd) / 2;
+    const stripParts: kit.BoxPart[] = [];
+    for (let row = 0; row < TILES_PER_SEGMENT; row++) {
+      const tileStart = segmentStart + row * TILE;
+      const tileEnd = tileStart + TILE;
+      // Two millimetre tile joints and an eight millimetre expansion joint
+      // between anomaly sections expose the terrazzo beneath the paving.
+      const edgeInset = row === 0 || row === TILES_PER_SEGMENT - 1 ? 0.004 : 0.001;
+      const bedStart = tileStart + edgeInset;
+      const bedEnd = tileEnd - edgeInset;
+      const z = (bedStart + bedEnd) / 2 - segmentCenter;
+      const tileTone = 0.965 + (((i * TILES_PER_SEGMENT + row) * 37) % 13) * 0.004;
+      const tint: [number, number, number] = [tileTone * 1.025, tileTone, tileTone * 0.965];
+      // Slightly smoother, less scuffed rib crowns catch the overhead wash;
+      // this keeps tactile relief readable without adding another render pass.
+      const ribTint: [number, number, number] = [tint[0] * 1.1, tint[1] * 1.1, tint[2] * 1.1];
+      // The bed is a thin pigmented ceramic/PU tile, set just proud of the
+      // terrazzo. Its joints stay small enough to read at walking distance.
+      stripParts.push({ x: 0, y: 0, z, w: 0.298, h: 0.012, d: bedEnd - bedStart, tint });
+
+      // Four 22 mm directional ribs at stock spacing, ending short of each
+      // joint. The 6 mm rise preserves tactile definition without turning the
+      // route into three long raised rails.
+      const ribStart = tileStart + 0.02;
+      const ribEnd = tileEnd - 0.02;
+      for (const x of [-0.108, -0.036, 0.036, 0.108]) {
+        stripParts.push({
+          x,
+          y: 0.009,
+          z: (ribStart + ribEnd) / 2 - segmentCenter,
+          w: 0.022,
+          h: 0.006,
+          d: ribEnd - ribStart,
+          tint: ribTint,
+        });
+      }
+    }
+    const s = kit.boxBatch(`guide.seg.${i}`, stripParts, mats.guideStrip, scene, root);
+    s.position = new Vector3(0.72, 0.003, segmentCenter);
     registry.register(`guide.seg.${i}`, s);
   }
 }
@@ -569,9 +858,9 @@ function buildLiftLobby(scene: Scene, root: TransformNode, mats: MaterialSet, re
   const reveal = kit.box("lift.reveal", 0.06, 2.5, 1.64, mats.rubber, scene, node);
   reveal.position = new Vector3(WALL_X + 1.02, 1.25, 0);
   for (const sx of [-1, 1]) {
-    // pale leaves inside the alcove's back wall — metals go near-black in
-    // the junction's weak reflections; wall paneling reads as a door set
-    const leaf = kit.box(`lift.door.${sx}`, 0.035, 2.3, 0.66, mats.wallPanel, scene, node);
+    // Satin metal leaves distinguish the sealed lift from the tiled
+    // corridor shell. Their narrow dark meeting edges stay anomaly-readable.
+    const leaf = kit.box(`lift.door.${sx}`, 0.035, 2.3, 0.66, mats.door, scene, node);
     leaf.position = new Vector3(WALL_X + 0.5, 1.15, sx * 0.36);
     registry.register(`lift.door.${sx}`, leaf);
     // leaf collider parented to the leaf — rides the slide so parted
@@ -590,7 +879,7 @@ function buildLiftLobby(scene: Scene, root: TransformNode, mats: MaterialSet, re
 
   // call panel: dead lamp + a single worn button on a beveled face —
   // on the alcove's back wall beside the doors
-  const panel = kit.box("lift.panel", 0.05, 0.22, 0.12, mats.steel, scene, node);
+  const panel = kit.roundedBox("lift.panel", 0.05, 0.22, 0.12, mats.steel, scene, node, 3);
   panel.position = new Vector3(WALL_X + 0.5, 1.35, 0.95);
   const lamp = kit.box("lift.panel.lamp", 0.03, 0.05, 0.05, mats.trofferDim, scene, node);
   lamp.position = new Vector3(WALL_X + 0.47, 1.42, 0.95);
@@ -615,9 +904,10 @@ function buildLiftLobby(scene: Scene, root: TransformNode, mats: MaterialSet, re
   keySlot.parent = panel;
   keySlot.position = new Vector3(-0.026, 0.06, 0);
 
-  // OUT OF SERVICE plaque above the doors
+  // OUT OF SERVICE plaque on the lift transom, below the overhead fire main.
+  // Its face clears the service run while keeping the label tied to the door.
   const plaque = kit.wallSign("sign.lift", mats, scene, node, registry, 0.9, 0.3);
-  plaque.position = new Vector3(WALL_X - 0.075, 2.78, 0);
+  plaque.position = new Vector3(WALL_X - 0.075, 2.48, 0);
   plaque.rotation.y = Math.PI / 2;
 }
 

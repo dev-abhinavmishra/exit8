@@ -9,7 +9,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 
-const GRILLE = "vent.grille.1"; // east wall, z≈30 — mid-route sightline
+const GRILLE = "vent.grille.1"; // east clinic wall, z≈37.8 — mid-route sightline
 const TILT = 0.3;
 
 export const ventLoose: AnomalyDef = {

@@ -10,6 +10,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline";
+import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline";
 import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
 import type { Engine } from "@babylonjs/core/Engines/engine";
 import type { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine";
@@ -32,7 +33,7 @@ import {
 } from "../engine/quality";
 import { createRenderer, type RendererKind } from "../engine/renderer";
 import { GameUi } from "../ui/screens";
-import { buildInspectionRig, type InspectionRig } from "../world/lighting/rig";
+import { buildInspectionRig, prioritizeLocalLights, type InspectionRig } from "../world/lighting/rig";
 import { FocusResolver, type Interactable } from "../game/interaction/focus";
 import { ALL_ANOMALIES } from "../game/anomalies";
 import { EVIDENCE_NOTES, EVIDENCE_PER_RUN, type EvidenceNote } from "../game/progression/evidence";
@@ -90,6 +91,7 @@ export class App {
   private caps: CapabilityReport;
   private tier!: TierSpec;
   private pipeline: DefaultRenderingPipeline | null = null;
+  private contactAo: SSAO2RenderingPipeline | null = null;
   private glow: GlowLayer | null = null;
   private rig: InspectionRig | null = null;
   private focus = new FocusResolver();
@@ -136,6 +138,7 @@ export class App {
     this.player = new PlayerController(this.scene, this.canvas, settings);
     this.audio = new AudioSystem(settings, new RngStream("audio.synth", this.runSeed));
     this.rig = buildInspectionRig(this.scene, this.player.camera, this.tier);
+    prioritizeLocalLights(this.scene);
     this.applyQuality();
 
     // airlock terminals are the only interactables in the slice
@@ -569,20 +572,41 @@ export class App {
     if (this.tier.post && !this.pipeline) {
       this.pipeline = new DefaultRenderingPipeline("drp", true, this.scene, [this.player.camera]);
       this.pipeline.bloomEnabled = true;
-      this.pipeline.bloomThreshold = 0.72;
-      this.pipeline.bloomWeight = 0.22;
+      this.pipeline.bloomThreshold = 0.92;
+      this.pipeline.bloomWeight = 0.06;
       this.pipeline.fxaaEnabled = this.rendererKind === "webgl2";
-      this.pipeline.grainEnabled = true;
-      this.pipeline.grain.intensity = 6;
+      // Keep the architectural materials legible without a cinematic camera
+      // treatment; surface grain belongs in the materials, not a screen overlay.
+      this.pipeline.grainEnabled = false;
       this.pipeline.sharpenEnabled = false;
-      this.pipeline.chromaticAberrationEnabled = true;
-      this.pipeline.chromaticAberration.aberrationAmount = 3;
+      this.pipeline.chromaticAberrationEnabled = false;
       this.pipeline.imageProcessing.toneMappingEnabled = true;
-      this.pipeline.imageProcessing.vignetteEnabled = true;
-      this.pipeline.imageProcessing.vignetteWeight = 0.7;
+      this.pipeline.imageProcessing.exposure = 0.92;
+      this.pipeline.imageProcessing.contrast = 1.06;
+      this.pipeline.imageProcessing.vignetteEnabled = false;
     } else if (!this.tier.post && this.pipeline) {
       this.pipeline.dispose();
       this.pipeline = null;
+    }
+    // Screen-space contact shading gives tile joints, fixture recesses and
+    // wall-floor joins real depth on desktop tiers. Half-resolution AO keeps
+    // the extra depth/normal passes bounded; low and medium retain their
+    // existing lightweight pipelines.
+    if (this.tier.post && SSAO2RenderingPipeline.IsSupported && !this.contactAo) {
+      this.contactAo = new SSAO2RenderingPipeline(
+        "fx.contactAo",
+        this.scene,
+        { ssaoRatio: 0.5, blurRatio: 0.5 },
+        [this.player.camera],
+      );
+      this.contactAo.totalStrength = 0.62;
+      this.contactAo.radius = 0.55;
+      this.contactAo.samples = 8;
+      this.contactAo.base = 0.58;
+      this.contactAo.maxZ = 8;
+    } else if (!this.tier.post && this.contactAo) {
+      this.contactAo.dispose();
+      this.contactAo = null;
     }
     // medium tier gets the single cheap pass instead of the pipeline:
     // a gentle GlowLayer so troffers/signage/readouts bloom into the

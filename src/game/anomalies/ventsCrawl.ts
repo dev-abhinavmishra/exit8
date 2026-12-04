@@ -11,7 +11,9 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 
-const DUCT_X = 1.02;
+const DUCT_X = 0;
+// The crawl body rides immediately below the duct's closed shell so its
+// silhouette breaks the grille plane and remains visible from the floor.
 const DUCT_Y = 2.66;
 const Z0 = 6;
 const Z1 = 50;

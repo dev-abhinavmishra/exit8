@@ -5,7 +5,7 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AnomalyDef } from "./types";
 
-const VENT = new Vector3(1.7, 2.9, 30); // vent.grille.1 anchor
+const VENT = new Vector3(1.7, 2.9, 37.8); // vent.grille.1 anchor
 const TRIGGER_M = 4;
 const COOLDOWN_S = 9;
 

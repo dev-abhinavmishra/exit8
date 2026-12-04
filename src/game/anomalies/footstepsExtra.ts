@@ -31,10 +31,17 @@ export const footstepsExtra: AnomalyDef = {
     }
     const unsub = ctx.player.onFootstep((pos, intensity) => {
       delaySamples.push({ t: clock + lag, pos: pos.clone(), intensity });
+      // Show the visual accessibility cue with the player's step, then pulse
+      // it again when the trailing sound arrives after its authored delay.
+      cueT = Math.max(cueT, 0.5 + lag);
     });
     return {
       update(dt) {
         clock += dt;
+        // Age the existing cue before consuming new delayed footsteps. If a
+        // slow frame exceeds the half-second cue lifetime, setting the cue
+        // after this decrement still leaves one rendered frame for the cue.
+        cueT = Math.max(0, cueT - dt);
         while (delaySamples.length > 0 && delaySamples[0] && delaySamples[0].t <= clock) {
           const s = delaySamples.shift();
           if (!s) break;
@@ -45,7 +52,6 @@ export const footstepsExtra: AnomalyDef = {
           cueT = 0.5;
         }
         if (patch.isVisible) {
-          cueT = Math.max(0, cueT - dt);
           const mat = patch.material;
           if (mat) mat.alpha = Math.min(1, cueT * 2) * 0.9;
         }

@@ -5,13 +5,13 @@
  * itself shut; the stair is gone. Unmistakable: the impossible room is
  * right there, then it isn't.
  */
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AnomalyDef, AnomalyInstance } from "./types";
 
-const DOOR = new Vector3(1.68, 1.2, 15.5);
 const HALF = 0.44;
 const OPEN_TH = 1.25;
-const SLAM_D2 = 4.2 * 4.2;
+// Keep the opening readable until the player is nearly level with the door.
+// A 4.2 m radius made the stair close before its 1 m portal entered view.
+const SLAM_D2 = 2.05 * 2.05;
 const SLAM_S = 0.42;
 
 export const serviceStairwell: AnomalyDef = {
@@ -30,6 +30,8 @@ export const serviceStairwell: AnomalyDef = {
     const { world } = ctx;
     const leaf = world.registry.mesh("service.door.leaf");
     const slit = world.registry.mesh("service.door.slit");
+    const doorPosition = leaf.getAbsolutePosition().clone();
+    doorPosition.y = 1.2;
     const x0 = leaf.position.x;
     const z0 = leaf.position.z;
     // leaf swung fully inward against the throat's north wall — the
@@ -41,7 +43,7 @@ export const serviceStairwell: AnomalyDef = {
     leaf.position.z = openZ;
     slit.isVisible = false;
     world.serviceStair.setEnabled(true);
-    world.serviceStairLamp.intensity = 0.85;
+    world.serviceStairLamp.intensity = 1.35;
 
     let slammed = false;
     let done = false;
@@ -51,8 +53,8 @@ export const serviceStairwell: AnomalyDef = {
         if (done) return;
         if (!slammed) {
           const p = ctx.player.position;
-          const dx = p.x - DOOR.x;
-          const dz = p.z - DOOR.z;
+          const dx = p.x - doorPosition.x;
+          const dz = p.z - doorPosition.z;
           if (dx * dx + dz * dz < SLAM_D2) {
             slammed = true;
             tt = 0;
@@ -72,9 +74,9 @@ export const serviceStairwell: AnomalyDef = {
           slit.isVisible = true;
           world.serviceStair.setEnabled(false);
           world.serviceStairLamp.intensity = 0;
-          ctx.audio.playSlam(DOOR);
+          ctx.audio.playSlam(doorPosition);
           ctx.player.jolt(0.5);
-          ctx.audio.caption("it was open a moment ago", DOOR);
+          ctx.audio.caption("it was open a moment ago", doorPosition);
           done = true;
         }
       },

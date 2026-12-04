@@ -20,9 +20,9 @@ export const guideRed: AnomalyDef = {
   dangerous: false,
   activate(ctx) {
     const mat = ctx.world.materials.guideStrip;
-    const dc = mat.diffuseColor.clone();
+    const ac = mat.albedoColor.clone();
     // bars go from amber to arterial red — texture pattern intact
-    mat.diffuseColor = new Color3(1.0, 0.22, 0.18);
+    mat.albedoColor = new Color3(1.0, 0.22, 0.18);
     // second tell — one mid-run segment goes dead entirely
     const seg = ctx.world.registry.mesh("guide.seg.3");
     seg.setEnabled(false);
@@ -30,7 +30,7 @@ export const guideRed: AnomalyDef = {
       update() {},
       cleanup() {
         seg.setEnabled(true);
-        mat.diffuseColor = dc;
+        mat.albedoColor = ac;
       },
     };
   },

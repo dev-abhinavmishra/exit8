@@ -43,6 +43,7 @@ export class PlayerController {
   private keys = new Set<string>();
   private footListeners: FootstepListener[] = [];
   private stepSide = 1;
+  private emittedFootsteps = 0;
   private pointerLocked = false;
   private dragging = false;
   private touchMove: InputState | null = null;
@@ -159,6 +160,10 @@ export class PlayerController {
     return () => {
       this.footListeners = this.footListeners.filter((f) => f !== fn);
     };
+  }
+
+  get footstepCount(): number {
+    return this.emittedFootsteps;
   }
 
   forward(): Vector3 {
@@ -330,12 +335,17 @@ export class PlayerController {
     const prevPhase = this.bobPhase;
     this.bobPhase += dt * BOB_FREQ * Math.PI * 2 * Math.max(0.25, speed01);
     // footstep fires on each half-cycle (each "step")
-    const prevStep = Math.floor((prevPhase / Math.PI) % 2);
-    const curStep = Math.floor((this.bobPhase / Math.PI) % 2);
-    if (curStep !== prevStep && this.bobAmplitude > 0.3) {
+    const crossedSteps = Math.floor(this.bobPhase / Math.PI) - Math.floor(prevPhase / Math.PI);
+    if (crossedSteps > 0 && this.bobAmplitude > 0.3) {
       this.stepSide *= -1;
       const intensity = Math.min(1, 0.4 + speed01 * 0.7);
-      for (const fn of this.footListeners) fn(this.camera.position, intensity);
+      // Low frame rates can cross more than one half-cycle. Preserve the
+      // gait events in that case, while bounding any catch-up after a stall.
+      for (let step = 0; step < Math.min(crossedSteps, 4); step++) {
+        this.emittedFootsteps++;
+        for (const fn of this.footListeners) fn(this.camera.position, intensity);
+        if (step + 1 < Math.min(crossedSteps, 4)) this.stepSide *= -1;
+      }
     }
     const a = 0.028 * this.bobAmplitude * amount;
     return {
