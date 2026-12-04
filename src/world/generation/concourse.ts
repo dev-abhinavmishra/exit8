@@ -36,6 +36,7 @@ import { buildMaterials, type MaterialSet } from "../materials/library";
 import {
   buildEnvironmentTexture,
   buildTextureSet,
+  loadTextureWithFallback,
   drawNote,
   makeBoardFace,
   makeFasciaBand,
@@ -56,18 +57,13 @@ import { mergeStaticDressing } from "../merge";
 
 function makeWallPlasterTexture(scene: Scene): Texture {
   const url = new URL("../../assets/wall-plaster-painted-pbr.webp", import.meta.url).href;
-  const texture = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  texture.name = "tex.wall.plaster";
-  texture.wrapU = Texture.WRAP_ADDRESSMODE;
-  texture.wrapV = Texture.WRAP_ADDRESSMODE;
-  return texture;
+  return loadTextureWithFallback(scene, "tex.wall.plaster", url, "#a39e94", false);
 }
 
 /** Linear packed metal/roughness texture: dielectric plaster, varied matte roughness. */
 function makeWallPlasterResponse(scene: Scene): Texture {
   const url = new URL("../../assets/wall-plaster-painted-response.webp", import.meta.url).href;
-  const texture = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  texture.name = "tex.wall.plaster.response";
+  const texture = loadTextureWithFallback(scene, "tex.wall.plaster.response", url, "#00ee00", false);
   texture.gammaSpace = false;
   texture.wrapU = Texture.WRAP_ADDRESSMODE;
   texture.wrapV = Texture.WRAP_ADDRESSMODE;
@@ -77,8 +73,7 @@ function makeWallPlasterResponse(scene: Scene): Texture {
 /** Fine tangent-space relief from the same plaster field as the color map. */
 function makeWallPlasterNormal(scene: Scene): Texture {
   const url = new URL("../../assets/wall-plaster-painted-normal.webp", import.meta.url).href;
-  const texture = new Texture(url, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
-  texture.name = "tex.wall.plaster.normal";
+  const texture = loadTextureWithFallback(scene, "tex.wall.plaster.normal", url, "#8080ff", false);
   texture.gammaSpace = false;
   texture.wrapU = Texture.WRAP_ADDRESSMODE;
   texture.wrapV = Texture.WRAP_ADDRESSMODE;
