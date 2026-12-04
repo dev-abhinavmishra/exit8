@@ -131,6 +131,7 @@ export function buildAmbientWalker(
   let watchArm = -1; // which direction the armed watch check fires on
   let resets = 0; // parity driving the alternating watch check
   let nodT = 0; // the small head dip he gives when he halts for you
+  let nodded = false;
   let greetZ: number | null = null; // courtesy hook — see setGreetAt
   let greetT = 0;
   let greeted = false;
@@ -162,8 +163,14 @@ export function buildAmbientWalker(
       resets += 1;
       watchArm = resets % 2 === 0 ? -1 : 1; // he checks the time on alternating passes
       nodT = 0;
+      nodded = false;
       blockedT = 0;
-      fig.headPivot.rotation.x = 0;
+      bobT = 0;
+      lastStepPh = 0;
+      lastPz = undefined;
+      followSide = -2.7;
+      fig.headPivot.rotation.setAll(0);
+      for (const pivot of [...legPivots, ...armPivots]) pivot.rotation.setAll(0);
       g.setEnabled(true);
       g.position.set(LANE_X, 0, z);
       g.rotation.set(0, dir > 0 ? 0 : Math.PI, 0);
@@ -322,17 +329,21 @@ export function buildAmbientWalker(
           // acknowledge you with a small nod once he's been held a beat —
           // learned baseline: he gives way politely every loop, so the
           // anomalies that DON'T are louder.
-          if (blockedT > 0.7 && nodT <= -1.2) nodT = 0.9;
+          if (blockedT > 0.7 && !nodded) {
+            nodT = 0.9;
+            nodded = true;
+          }
           if (nodT > 0) nodT -= dt;
           for (const p of [...legPivots, ...armPivots]) p.rotation.x *= 0.85;
           const dip = nodT > 0 ? Math.sin(Math.PI * Math.min(1, (0.9 - nodT) / 0.9)) * 0.22 : 0;
-          fig.headPivot.rotation.x = fig.headPivot.rotation.x * 0.85 + dip;
+          fig.headPivot.rotation.x += (dip - fig.headPivot.rotation.x) * 0.15;
           g.rotation.y = dir > 0 ? 0 : Math.PI;
           g.position.set(lane, 0, z);
           return;
         }
         blockedT = 0;
-        nodT = Math.max(0, nodT - dt);
+        nodded = false;
+        nodT = 0;
         z += dir * SPEED * dt * pace;
         // mid-route watch check — every other pass he halts a step
         // under the colonnade to check the time. Alternation keeps it a
@@ -360,19 +371,19 @@ export function buildAmbientWalker(
           // Deterministic — every loop, same end, same read — so it
           // stays baseline.
           inspectT = PAUSE_S * 0.78;
-          g.rotation.y = -Math.PI / 2;
         }
         // facing follows mode: normally the direction of travel;
         // 'backwards' keeps him squared away from it (the moonwalk)
         const facing = mode === "backwards" ? -dir : dir;
         g.rotation.y = facing > 0 ? 0 : Math.PI;
       }
-      // stride bob — tiny, readable at distance
-      const bob = Math.abs(Math.sin(bobT * 3.4)) * 0.028;
-      g.position.set(lane, bob, z);
       // limbs swing only while he's actually in stride
       const stepping = pauseT <= 0; // stare/absent returned above
       const swing = stepping ? Math.sin(bobT * 3.4) : 0;
+      g.position.set(lane, Math.abs(swing) * 0.018, z);
+      if (mode === "normal" && z === WALK_Z0) {
+        g.rotation.y = inspectT > 0 ? -Math.PI / 2 : 0;
+      }
       legPivots[0]!.rotation.x = swing * 0.5;
       legPivots[1]!.rotation.x = -swing * 0.5;
       armPivots[0]!.rotation.x = -swing * 0.32;

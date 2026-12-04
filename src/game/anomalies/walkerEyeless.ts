@@ -5,7 +5,7 @@
  * the only thing missing.
  */
 import type { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
-import { drawFace } from "../../world/figures";
+import { drawFace, hideFigureEyes } from "../../world/figures";
 import type { AnomalyDef } from "./types";
 
 export const walkerEyeless: AnomalyDef = {
@@ -33,9 +33,11 @@ export const walkerEyeless: AnomalyDef = {
     const t = (plate?.material as { diffuseTexture?: DynamicTexture } | null)?.diffuseTexture;
     if (!t) return { update() {}, cleanup() {} };
     drawFace(t, "eyeless");
+    const restoreEyes = hideFigureEyes(scene, "ambient.walker");
     return {
       update() {},
       cleanup() {
+        restoreEyes();
         drawFace(t, "normal");
       },
     };

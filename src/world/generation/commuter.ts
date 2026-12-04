@@ -124,6 +124,7 @@ export function buildCommuter(
     pc.fillRect(8, 28 + i * 10, 52, 4);
     pc.fillRect(68, 28 + i * 10, 52, 4);
   }
+  pt.update();
   paperMat.diffuseTexture = pt;
   paperMat.specularColor = new Color3(0.02, 0.02, 0.02);
   const paper = CreatePlane("commuter.paper.sheet", { width: 0.24, height: 0.18 }, scene);
@@ -151,6 +152,7 @@ export function buildCommuter(
   let greetT = 0;
   let lookT = 0;
   let pageT = 0;
+  let pageTurnT = 0;
   // the commute's end — a timed baseline exit: gather, then walk the
   // west lane to the airlock; anomalies retarget (north = the sealed
   // end), hurry (speed), or hold him mid-stride
@@ -164,6 +166,7 @@ export function buildCommuter(
   let giveWay = { ...giveWayBase };
   let holdLatch = false;
   let blockedNow = false;
+  let detouring = false;
   let lastStepPh = 0;
   let lastBreathPh = -1;
   let doorWanted = false;
@@ -237,11 +240,18 @@ export function buildCommuter(
       giveWay = { ...giveWayBase };
       holdLatch = false;
       blockedNow = false;
+      detouring = false;
       doorWanted = false;
       dozeTransT = -1;
       poseLocked = false;
       dozeGreetAllowed = false;
       breathT = 0;
+      greetEnabled = true;
+      greeted = false;
+      greetT = 0;
+      lookT = 0;
+      pageT = 0;
+      pageTurnT = 0;
       if (m === "board") atBoard();
       else if (m === "doze") doze();
       else seat();
@@ -267,6 +277,8 @@ export function buildCommuter(
     setGiveWay(opts) {
       giveWay = opts ? { ...giveWayBase, ...opts } : { ...giveWayBase };
       holdLatch = false;
+      blockedNow = false;
+      detouring = false;
     },
     giveWayBlocked: () => blockedNow,
     departState: () => departPhase,
@@ -304,7 +316,6 @@ export function buildCommuter(
           return;
         }
         if (departPhase === "walk") {
-          walkT += dt;
           const dir = depart!.north ? -1 : 1;
           const speed = 0.68 * depart!.speed;
           const p = g.position;
@@ -313,19 +324,20 @@ export function buildCommuter(
           // anomalies reshape the window or exempt him entirely
           const pdz = (playerPos.z - p.z) * dir;
           const pdx = Math.abs(playerPos.x - p.x);
-          if (giveWay.enabled && pdx < giveWay.lane && pdz > giveWay.near && pdz < giveWay.far) {
-            blockedNow = true;
-            if (giveWay.hold) holdLatch = true;
-          }
-          if (giveWay.detour && blockedNow) {
+          const inLane = giveWay.enabled && pdx < giveWay.lane && pdz > giveWay.near && pdz < giveWay.far;
+          if (inLane && giveWay.hold) holdLatch = true;
+          detouring = giveWay.detour && (inLane || (detouring && pdz > -0.7 && pdz < giveWay.far));
+          blockedNow = !detouring && (inLane || holdLatch);
+          if (detouring) {
             // wide berth instead of a halt — he swings to the east
             // lane and keeps walking, never breaking stride
             p.x += (0.55 - p.x) * Math.min(1, dt * 2.4);
             p.z += dir * speed * dt;
-          } else if (blockedNow || holdLatch) {
+          } else if (blockedNow) {
             // halted a stride out: settle the limbs, lift his chin
             // off the route, and watch the reason he's waiting
             for (const a of [...hips, ...arms]) a.rotation.x *= 0.85;
+            p.y = 0;
             const hx = playerPos.x - p.x;
             const hz = playerPos.z - p.z;
             const raw = Math.atan2(hx, hz) - g.rotation.y;
@@ -340,7 +352,7 @@ export function buildCommuter(
             p.x += (-0.55 - p.x) * Math.min(1, dt * 2.4);
             p.z += dir * speed * dt;
           }
-          blockedNow = false;
+          walkT += dt * Math.sqrt(depart!.speed);
           const bob = Math.abs(Math.sin(walkT * 2.8)) * 0.018;
           p.y = bob;
           const swing = Math.sin(walkT * 2.8);
@@ -373,6 +385,7 @@ export function buildCommuter(
           } else if (depart!.north && p.z < 6.5) {
             // the north end never opens — he stands facing it
             departPhase = "wait";
+            p.y = 0;
             g.rotation.y = Math.PI;
             hips[0]!.rotation.x = 0;
             hips[1]!.rotation.x = 0;
@@ -471,11 +484,12 @@ export function buildCommuter(
       if (mode === "board") return;
       if (pageT > 28) {
         pageT = 0;
+        pageTurnT = 0.38;
         api.onRustle?.(g.position, "a page turns");
-        arms[1]!.rotation.x = -0.7 - 0.35;
-        setTimeout(() => {
-          arms[1]!.rotation.x = -0.7;
-        }, 380);
+      }
+      if (pageTurnT > 0) {
+        pageTurnT = Math.max(0, pageTurnT - dt);
+        arms[1]!.rotation.x = -0.7 - 0.35 * Math.sin((pageTurnT / 0.38) * Math.PI);
       }
     },
   };

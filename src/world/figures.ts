@@ -58,9 +58,10 @@ export function drawFace(
   variant: "normal" | "blank" | "eyeless" | "grin" = "normal",
 ): void {
   const blank = variant === "blank";
-  const c = t.getContext();
-  (c as unknown as CanvasRenderingContext2D).setTransform(1, 0, 0, 1, 0, 0);
-  (c as unknown as CanvasRenderingContext2D).scale(2, 2);
+  const c = t.getContext() as unknown as CanvasRenderingContext2D;
+  const { width, height } = t.getSize();
+  c.save();
+  c.setTransform(width / 128, 0, 0, height / 160, 0, 0);
   // the plate's edges are transparent — an oval face region paints ON
   // the skull instead of reading as a slab floating proud of it
   c.clearRect(0, 0, 128, 160);
@@ -249,7 +250,18 @@ export function drawFace(
     c.quadraticCurveTo(84, 112, 80, 120);
     c.stroke();
   }
+  c.restore();
   t.update();
+}
+
+/** Temporarily hide the eye geometry above the painted sockets. */
+export function hideFigureEyes(scene: Scene, name: string): () => void {
+  const eyes = [-1, 1].flatMap((side) =>
+    ["eye", "iris"].map((part) => scene.getMeshByName(`${name}.feat.${part}.${side}`)),
+  );
+  const enabled = eyes.map((eye) => eye?.isEnabled(false));
+  eyes.forEach((eye) => eye?.setEnabled(false));
+  return () => eyes.forEach((eye, i) => eye?.setEnabled(enabled[i] ?? true));
 }
 
 // The face: drawn once per figure as a DynamicTexture on a thin plate

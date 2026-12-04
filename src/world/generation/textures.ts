@@ -72,7 +72,6 @@ export function loadTextureWithFallback(
       }
     }
   }
-  let recovering = false;
   const t = new Texture(
     url,
     scene,
@@ -81,10 +80,19 @@ export function loadTextureWithFallback(
     Texture.TRILINEAR_SAMPLINGMODE,
     undefined,
     (message, exception) => {
-      if (recovering || !c) return;
-      recovering = true;
+      if (!c || scene.isDisposed) return;
       console.warn(`[texture] ${name} failed to load; using a local fallback`, message, exception);
-      t.updateURL(fallback.toDataURL("image/png"));
+      // Material clones have separate Texture wrappers and retain their own
+      // UV transforms. Move all wrappers off the failed GPU texture.
+      queueMicrotask(() => {
+        if (scene.isDisposed) return;
+        const fallbackUrl = fallback.toDataURL("image/png");
+        for (const texture of scene.textures.slice()) {
+          if (texture instanceof Texture && texture.url === url) {
+            texture.updateURL(fallbackUrl);
+          }
+        }
+      });
     },
   );
   t.name = name;
@@ -100,10 +108,10 @@ export function loadTextureWithFallback(
 export function buildEnvironmentTexture(scene: Scene): CubeTexture {
   const urls = [
     new URL("../../assets/station-probe-px.webp", import.meta.url).href,
-    new URL("../../assets/station-probe-nx.webp", import.meta.url).href,
     new URL("../../assets/station-probe-py.webp", import.meta.url).href,
-    new URL("../../assets/station-probe-ny.webp", import.meta.url).href,
     new URL("../../assets/station-probe-pz.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-nx.webp", import.meta.url).href,
+    new URL("../../assets/station-probe-ny.webp", import.meta.url).href,
     new URL("../../assets/station-probe-nz.webp", import.meta.url).href,
   ];
   // Keep the mip chain so the PBR roughness level can broaden fixture
@@ -117,7 +125,7 @@ export function buildEnvironmentTexture(scene: Scene): CubeTexture {
       if (c) {
         const g = c.createLinearGradient(0, 0, 0, 64);
         g.addColorStop(0, "#5b6268");
-        g.addColorStop(0.65, i === 2 ? "#8d8b80" : "#454b50");
+        g.addColorStop(0.65, i === 1 ? "#8d8b80" : "#454b50");
         g.addColorStop(1, "#252a2e");
         c.fillStyle = g;
         c.fillRect(0, 0, 64, 64);
@@ -127,7 +135,7 @@ export function buildEnvironmentTexture(scene: Scene): CubeTexture {
       return face.toDataURL("image/png");
     });
   let recovering = false;
-  return new CubeTexture("", scene, {
+  const probe = new CubeTexture(urls.join("|"), scene, {
     files: urls,
     noMipmap: false,
     onError: (message, exception) => {
@@ -138,11 +146,22 @@ export function buildEnvironmentTexture(scene: Scene): CubeTexture {
         message,
         exception,
       );
-      const fallbackFiles = makeFallbackFaces();
-      scene.environmentTexture?.dispose();
-      scene.environmentTexture = new CubeTexture("", scene, { files: fallbackFiles, noMipmap: true });
+      queueMicrotask(() => {
+        if (scene.isDisposed || scene.environmentTexture !== probe) return;
+        const fallback = new CubeTexture("station-probe-fallback", scene, {
+          files: makeFallbackFaces(),
+          noMipmap: false,
+          onError: () => {
+            if (scene.environmentTexture === fallback) scene.environmentTexture = null;
+            fallback.dispose();
+          },
+        });
+        scene.environmentTexture = fallback;
+        probe.dispose();
+      });
     },
   });
+  return probe;
 }
 
 export interface TextureSet {

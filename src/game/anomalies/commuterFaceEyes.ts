@@ -5,7 +5,7 @@
  * anomaly: subtler than the full erasure, colder for it.
  */
 import type { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
-import { drawFace } from "../../world/figures";
+import { drawFace, hideFigureEyes } from "../../world/figures";
 import type { AnomalyDef } from "./types";
 
 export const commuterFaceEyes: AnomalyDef = {
@@ -26,10 +26,12 @@ export const commuterFaceEyes: AnomalyDef = {
     const t = (plate?.material as { diffuseTexture?: DynamicTexture } | null)?.diffuseTexture;
     if (!t) return { update() {}, cleanup() {} };
     drawFace(t, "eyeless");
+    const restoreEyes = hideFigureEyes(scene, "commuter.fig");
     // relief stays — the horror is that everything else is right
     return {
       update() {},
       cleanup() {
+        restoreEyes();
         drawFace(t, "normal");
       },
     };
