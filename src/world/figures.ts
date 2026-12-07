@@ -326,7 +326,7 @@ function capsule(
   z: number,
   sx = 1,
   sz = 1,
-): AbstractMesh {
+): Mesh {
   const m = CreateCapsule(name, { height, radius, tessellation: 16, capSubdivisions: 5 }, scene);
   m.material = material;
   m.position.set(x, y, z);
@@ -606,6 +606,7 @@ export function buildFigure(scene: Scene, parent: TransformNode, name: string, o
           0.95,
         );
         digit.rotation.x = -0.25;
+        digit.addLODLevel(6, null);
       }
       capsule(`${name}.thumb.${sx}`, 0.058, 0.013, use(skin), scene, elbow, -sx * 0.025, -0.306, 0.026);
     }

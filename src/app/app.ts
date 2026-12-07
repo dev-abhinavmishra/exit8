@@ -25,6 +25,7 @@ import { AnomalyRegistry } from "../game/anomalies/registry";
 import { LoopManager, type LoopState } from "../game/loop/loopManager";
 import { Stepper } from "../engine/stepper";
 import {
+  AutoResolution,
   detectCapabilities,
   resolveTier,
   TIERS,
@@ -90,6 +91,9 @@ export class App {
   private anomalies = new AnomalyRegistry();
   private caps: CapabilityReport;
   private tier!: TierSpec;
+  private readonly autoResolution = new AutoResolution();
+  private autoScale = false;
+  private idleRenderTime = Infinity;
   private pipeline: DefaultRenderingPipeline | null = null;
   private contactAo: SSAO2RenderingPipeline | null = null;
   private glow: GlowLayer | null = null;
@@ -123,11 +127,16 @@ export class App {
     this.engine = created.engine;
     this.rendererKind = created.kind;
     this.tier = this.resolveTierFor(settings);
-    this.engine.setHardwareScalingLevel(this.tier.hardwareScaling / settings.video.renderScale);
+    this.setBackbufferScale(1);
 
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.02, 0.025, 0.03, 1);
     this.scene.collisionsEnabled = true;
+    // Gameplay input and interaction use explicit rays; Babylon's pointer
+    // picking would also traverse the map for every mouse-move event.
+    this.scene.skipPointerMovePicking = true;
+    this.scene.skipPointerDownPicking = true;
+    this.scene.skipPointerUpPicking = true;
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = 0.012;
     this.scene.fogColor = new Color3(0.03, 0.035, 0.04);
@@ -158,7 +167,9 @@ export class App {
       });
     }
     window.addEventListener("keydown", (e) => {
-      if (e.code === settings.controls.keyInteract && this.focused) this.focused.onUse();
+      if (!e.repeat && this.state === "playing" && e.code === settings.controls.keyInteract) {
+        this.focused?.onUse();
+      }
     });
 
     this.ui = new GameUi(this.uiHost, settings, {
@@ -256,16 +267,25 @@ export class App {
       // pad buttons edge-fire every frame — the sim freezes while paused,
       // and resume needs the same button that opened the pause screen
       this.player.pollPadButtons();
-      if (this.state === "playing") {
+      const playing = this.state === "playing";
+      if (playing) {
         this.stepper.advance(dt);
-      } else if (this.state === "menu") {
-        // idle attract: slow drift so the menu sits over a live concourse
-        this.player.camera.rotation.y += dt * 0.02;
+        this.updatePresentation();
+        if (this.autoScale) {
+          const scale = this.autoResolution.sample(dt);
+          if (scale !== null) this.setBackbufferScale(scale);
+        }
       }
       this.audio.update(dt);
       this.ui.update();
       this.updateDebug(dt);
-      this.scene.render();
+      this.idleRenderTime += dt;
+      // The menu uses a captured background. Keep the live scene available
+      // behind secondary panels without rendering it on every display tick.
+      if (playing || this.state === "boot" || this.idleRenderTime >= 0.15) {
+        this.scene.render();
+        this.idleRenderTime = 0;
+      }
     });
     window.addEventListener("resize", () => this.engine.resize());
 
@@ -311,10 +331,14 @@ export class App {
   private sim(dt: number): void {
     this.player.update(dt);
     this.loop.update(dt);
-    this.rig?.update();
     this.world.ambientWalker.update(dt, this.player.position);
     this.world.commuter.update(dt, this.player.position, this.world.ambientWalker.root.position);
     this.world.update(dt);
+  }
+
+  private updatePresentation(): void {
+    this.player.syncCameraLook();
+    this.rig?.update();
     this.audio.setListener(this.player.position, this.player.forward());
     const fwd = this.player.camera.getForwardRay().direction;
     this.focused = this.focus.resolve(this.scene, this.player.position, fwd);
@@ -563,13 +587,19 @@ export class App {
     return TIERS[resolveTier(s.video.quality, this.caps)];
   }
 
+  private setBackbufferScale(adaptiveFactor: number): void {
+    const video = this.save.get().settings.video;
+    const baseScale = Math.max(1 / this.tier.maxPixelRatio, this.tier.hardwareScaling / video.renderScale);
+    this.engine.setHardwareScalingLevel(baseScale * adaptiveFactor);
+  }
+
   private applyQuality(): void {
     const s = this.save.get().settings;
     this.tier = this.resolveTierFor(s);
     this.rig?.setTier(this.tier);
-    if (this.engine) {
-      this.engine.setHardwareScalingLevel(this.tier.hardwareScaling / s.video.renderScale);
-    }
+    this.autoScale = !this.params.e2e && s.video.quality === "auto";
+    this.autoResolution.reset();
+    this.setBackbufferScale(1);
     // post pipeline per tier
     if (this.tier.post && !this.pipeline) {
       this.pipeline = new DefaultRenderingPipeline("drp", true, this.scene, [this.player.camera]);

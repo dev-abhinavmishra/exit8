@@ -33,6 +33,7 @@ export class PlayerController {
   /** eased glance-behind offset — hold keyGlance to look over your shoulder */
   private glanceYaw = 0;
   private pitch = 0;
+  private pitchOffset = 0;
   private bobPhase = 0;
   private bobAmplitude = 0;
   private idlePhase = 0;
@@ -285,9 +286,15 @@ export class PlayerController {
     // "check behind you" verb. View-only: movement heading is untouched.
     const glanceTarget = this.enabled && this.keys.has(this.settings.controls.keyGlance) ? Math.PI : 0;
     this.glanceYaw += (glanceTarget - this.glanceYaw) * Math.min(1, dt * 14);
-    this.camera.rotation.y = this.yaw + this.glanceYaw;
-    this.camera.rotation.x = this.pitch + bob.pitch + sway.pitch + this.joltPitch(dt);
+    this.pitchOffset = bob.pitch + sway.pitch + this.joltPitch(dt);
+    this.syncCameraLook();
     this.camera.rotation.z = bob.roll + sway.roll + this.motionLean(dt) + this.joltRoll();
+  }
+
+  /** Apply mouse and touch input on display frames even between sim ticks. */
+  syncCameraLook(): void {
+    this.camera.rotation.y = this.yaw + this.glanceYaw;
+    this.camera.rotation.x = this.pitch + this.pitchOffset;
   }
 
   /** Idle breath — a slow ~0.22 Hz respiratory sway that eases in only

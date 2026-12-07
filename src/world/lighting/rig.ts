@@ -30,27 +30,41 @@ export interface InspectionRig {
  * no light count or shader budget and runs only when the world gains a light.
  */
 export function prioritizeLocalLights(scene: Scene): void {
-  const sortMeshLights = (): void => {
+  let sortPending = true;
+  scene.onNewLightAddedObservable.add(() => {
+    sortPending = true;
+  });
+  scene.onBeforeRenderObservable.add(() => {
+    if (!sortPending) return;
+    sortPending = false;
+    const ranked = new Map(
+      scene.lights.map((light) => {
+        const rank =
+          light instanceof HemisphericLight || light instanceof DirectionalLight
+            ? 0
+            : light.name === "light.inspection"
+              ? 1
+              : 2;
+        return [light, { rank, position: light.getAbsolutePosition() }] as const;
+      }),
+    );
     for (const mesh of scene.meshes) {
       const sources = mesh.lightSources;
       if (sources.length < 2) continue;
+      mesh.computeWorldMatrix();
       const center = mesh.getBoundingInfo().boundingSphere.centerWorld;
       sources.sort((a, b) => {
-        const aGlobal = a instanceof HemisphericLight || a instanceof DirectionalLight;
-        const bGlobal = b instanceof HemisphericLight || b instanceof DirectionalLight;
-        const aRank = aGlobal ? 0 : a.name === "light.inspection" ? 1 : 2;
-        const bRank = bGlobal ? 0 : b.name === "light.inspection" ? 1 : 2;
-        if (aRank !== bRank) return aRank - bRank;
-        if (aRank < 2) return 0;
+        const aLight = ranked.get(a);
+        const bLight = ranked.get(b);
+        if (!aLight || !bLight) return 0;
+        if (aLight.rank !== bLight.rank) return aLight.rank - bLight.rank;
+        if (aLight.rank < 2) return 0;
         return (
-          Vector3.DistanceSquared(center, a.getAbsolutePosition()) -
-          Vector3.DistanceSquared(center, b.getAbsolutePosition())
+          Vector3.DistanceSquared(center, aLight.position) - Vector3.DistanceSquared(center, bLight.position)
         );
       });
     }
-  };
-  sortMeshLights();
-  scene.onNewLightAddedObservable.add(sortMeshLights);
+  });
 }
 
 export function buildInspectionRig(scene: Scene, camera: FreeCamera, tier: TierSpec): InspectionRig {
@@ -98,13 +112,13 @@ export function buildInspectionRig(scene: Scene, camera: FreeCamera, tier: TierS
   };
   // anomaly figures spawn after the map exists — new parts self-register
   scene.onNewMeshAddedObservable.add((m) => addCaster(m));
+  const cameraForward = Vector3.Forward(scene.useRightHandedSystem);
   const rig: InspectionRig = {
     spot,
     shadow,
     update() {
-      spot.position = camera.position.clone();
-      const fwd = camera.getForwardRay().direction;
-      spot.direction = fwd.clone();
+      spot.position.copyFrom(camera.position);
+      camera.getDirectionToRef(cameraForward, spot.direction);
     },
     setTier(t: TierSpec) {
       if (t.shadowMapSize > 0 && !rig.shadow) {

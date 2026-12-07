@@ -1444,15 +1444,19 @@ export function buildConcourse(
     for (const [x0, x1] of panelBays) {
       const teeLength = x1 - x0 - 0.016;
       const x = (x0 + x1) / 2;
-      crossTeeParts.push(
-        { x, y: gridWebY, z, w: teeLength, h: 0.032, d: 0.006 },
-        { x, y: gridFlangeY, z, w: teeLength, h: 0.006, d: 0.024 },
-        { x: x0, y: gridWebY, z, w: 0.018, h: 0.022, d: 0.018 },
-        { x: x1, y: gridWebY, z, w: 0.018, h: 0.022, d: 0.018 },
-      );
+      // Only the flange is visible under intact acoustic panels. Keep the
+      // hardware where the open service bay exposes the plenum.
+      crossTeeParts.push({ x, y: gridFlangeY, z, w: teeLength, h: 0.006, d: 0.024, omitFaces: ["+y"] });
+      if (Math.abs(z - 22.5) <= 1.2 && x < -0.3) {
+        crossTeeParts.push(
+          { x, y: gridWebY, z, w: teeLength, h: 0.032, d: 0.006 },
+          { x: x0, y: gridWebY, z, w: 0.018, h: 0.022, d: 0.018 },
+          { x: x1, y: gridWebY, z, w: 0.018, h: 0.022, d: 0.018 },
+        );
+      }
     }
   }
-  kit.boxBatch("dress.ceil.crossT", crossTeeParts, mats.steel, scene, root);
+  kit.boxBatchesAlongZ("dress.ceil.crossT", crossTeeParts, mats.steel, scene, root);
   // Hanger wires tie the main tees back to the slab. The central duct's
   // trapeze carries both adjacent runners across the service spine.
   const ceilingHangerParts: kit.BoxPart[] = [];
@@ -7882,10 +7886,17 @@ export function buildConcourse(
     0,
     drainMid,
   );
-  kit.boxBatch("gully.grate", grateParts, mats.steel, scene, root).position = new Vector3(
-    drainX,
-    0,
-    drainMid,
+  kit.boxBatchesAlongZ(
+    "gully.grate",
+    grateParts.map((part) => ({
+      ...part,
+      x: part.x + drainX,
+      z: part.z + drainMid,
+      omitFaces: part.x === 0 ? ["+x", "-x", "-y"] : ["-y"],
+    })),
+    mats.steel,
+    scene,
+    root,
   );
 
   // The graded channel discharges into a short catch basin below the

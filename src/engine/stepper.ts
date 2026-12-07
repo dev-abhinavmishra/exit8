@@ -27,7 +27,7 @@ export class Stepper {
     }
     if (steps === MAX_STEPS_PER_FRAME) {
       // Dropping excess time keeps the sim stable under extreme hitches.
-      this.accumulator = 0;
+      this.accumulator %= SIM_DT;
     }
     return steps;
   }

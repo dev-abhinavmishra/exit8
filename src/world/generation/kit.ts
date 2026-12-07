@@ -46,6 +46,8 @@ export interface BoxPart {
   uvRect?: [u0: number, v0: number, u1: number, v1: number];
   /** Optional neutral vertex tint, useful for batchable manufactured variation. */
   tint?: [r: number, g: number, b: number];
+  /** Skip hidden box faces by their signed axis. */
+  omitFaces?: readonly ("+x" | "-x" | "+y" | "-y" | "+z" | "-z")[];
 }
 
 /** Batch simple axis-aligned box details into one local-space mesh. */
@@ -123,7 +125,9 @@ export function boxBatch(
       },
     ];
     const [u0, v0, u1, v1] = part.uvRect ?? [0, 0, 1, 1];
-    for (const face of faces) {
+    const faceNames = ["+x", "-x", "+y", "-y", "+z", "-z"] as const;
+    for (const [i, face] of faces.entries()) {
+      if (part.omitFaces?.includes(faceNames[i]!)) continue;
       const start = positions.length / 3;
       for (const [x, y, z] of face.corners) {
         positions.push(part.x + x!, part.y + y!, part.z + z!);
@@ -154,6 +158,29 @@ export function boxBatch(
   mesh.material = material;
   mesh.parent = parent;
   return mesh;
+}
+
+/** Chunk a long run so offscreen sections are culled independently. */
+export function boxBatchesAlongZ(
+  name: string,
+  parts: readonly BoxPart[],
+  material: Material,
+  scene: Scene,
+  parent: TransformNode,
+  sectionLength = 9,
+): void {
+  const sections = new Map<number, BoxPart[]>();
+  for (const part of parts) {
+    const section = Math.floor(part.z / sectionLength);
+    const group = sections.get(section);
+    if (group) group.push(part);
+    else sections.set(section, [part]);
+  }
+  for (const [section, group] of sections) {
+    const batch = boxBatch(`${name}.${section}`, group, material, scene, parent);
+    batch.isPickable = false;
+    batch.freezeWorldMatrix();
+  }
 }
 
 /** Extruded sheet-metal profile with short 45-degree corner folds. */
